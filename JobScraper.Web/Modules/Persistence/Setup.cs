@@ -38,7 +38,7 @@ public static class Setup
         var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
 
         options
-            .AddInterceptors(new UpdatableInterceptor(), new OwnerInterceptor())
+            .AddInterceptors(new UpdatableInterceptor(), new OwnerInterceptor(), new CustomScraperHistoryInterceptor())
             .UseProjectables()
             .UseLoggerFactory(loggerFactory)
             .EnableSensitiveDataLogging()

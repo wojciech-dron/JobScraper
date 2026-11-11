@@ -15,7 +15,7 @@ namespace JobScraper.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.3");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
             modelBuilder.Entity("JobScraper.Web.Common.Entities.AiSummaryConfig", b =>
                 {
@@ -324,6 +324,42 @@ namespace JobScraper.Migrations
                             ListScraperScript = "() => {\n    let jobItems = document.querySelectorAll(\"a.offer-card\");\n\n    let results = Array.from(jobItems).map(a => {\n        let mainDiv = a.querySelector('div > div > div');\n        if (!mainDiv || mainDiv.childNodes.length < 3) return null;\n\n        let bottomDiv = mainDiv.childNodes[2];\n        let infoDiv = bottomDiv.childNodes[0];\n        let keywordsDiv = bottomDiv.childNodes[1];\n\n        return {\n            Title: mainDiv.querySelector('h3')?.textContent.trim(),\n            Url: window.location.origin + a.getAttribute('href'),\n            CompanyName: mainDiv.querySelector('div > div > div > div > p')?.textContent.trim(),\n            Location: infoDiv.childNodes?.[1]?.textContent.replace('Locations', ' Locations').trim(),\n            SalaryToParse: mainDiv.querySelector('h6')?.textContent.trim(),\n            OfferKeywords: [...keywordsDiv.childNodes].map(x => x?.textContent.trim()).slice(1)\n        };\n    });\n\n    return JSON.stringify(results.filter(x => x != null));\n}\n",
                             PaginationScript = "(pageNumber) => {\n    window.scrollTo(0, pageNumber * 1200);\n    return JSON.stringify({ HasNextPage: true });\n}\n"
                         });
+                });
+
+            modelBuilder.Entity("JobScraper.Web.Common.Entities.CustomScraperScriptHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CustomScraperConfigId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DetailsScraperScript")
+                        .HasMaxLength(10000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("DetailsScrapingEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ListScraperScript")
+                        .IsRequired()
+                        .HasMaxLength(10000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PaginationScript")
+                        .HasMaxLength(10000)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomScraperConfigId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.ToTable("CustomScraperScriptHistories", (string)null);
                 });
 
             modelBuilder.Entity("JobScraper.Web.Common.Entities.CvEntity", b =>
@@ -962,6 +998,17 @@ namespace JobScraper.Migrations
                         .IsRequired();
 
                     b.Navigation("Offer");
+                });
+
+            modelBuilder.Entity("JobScraper.Web.Common.Entities.CustomScraperScriptHistory", b =>
+                {
+                    b.HasOne("JobScraper.Web.Common.Entities.CustomScraperConfig", "CustomScraperConfig")
+                        .WithMany()
+                        .HasForeignKey("CustomScraperConfigId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CustomScraperConfig");
                 });
 
             modelBuilder.Entity("JobScraper.Web.Common.Entities.CvEntity", b =>

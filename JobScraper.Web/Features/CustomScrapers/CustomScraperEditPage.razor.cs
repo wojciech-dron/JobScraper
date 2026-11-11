@@ -13,7 +13,7 @@ using Microsoft.JSInterop;
 namespace JobScraper.Web.Features.CustomScrapers;
 
 public sealed partial class CustomScraperEditPage(
-    JobsDbContext dbContext,
+    IDbContextFactory<JobsDbContext> dbFactory,
     IMediator mediator,
     NavigationManager navigationManager,
     IJSRuntime js
@@ -24,6 +24,33 @@ public sealed partial class CustomScraperEditPage(
 
     private CustomScraperConfig config = null!;
     private bool isWorking;
+    private List<CustomScraperScriptHistory> history = [];
+    private CustomScraperScriptHistory? selectedHistory;
+    private ScriptState? activeScripts;
+    private FormState? savedForm;
+
+    private sealed record ScriptState(string List, string? Details, string? Pagination, bool DetailsEnabled)
+    {
+        public static ScriptState From(CustomScraperConfig value) => new(
+            value.ListScraperScript, value.DetailsScraperScript, value.PaginationScript, value.DetailsScrapingEnabled);
+
+        public static ScriptState From(CustomScraperScriptHistory value) => new(
+            value.ListScraperScript, value.DetailsScraperScript, value.PaginationScript, value.DetailsScrapingEnabled);
+
+        public void ApplyTo(CustomScraperConfig value)
+        {
+            value.ListScraperScript = List;
+            value.DetailsScraperScript = Details;
+            value.PaginationScript = Pagination;
+            value.DetailsScrapingEnabled = DetailsEnabled;
+        }
+    }
+
+    private sealed record FormState(ScriptState Scripts, string DataOrigin, string Domain,
+        string? TestListUrl, string? TestDetailsUrl);
+
+    private FormState CurrentForm(ScriptState scripts) => new(
+        scripts, config.DataOrigin, config.Domain, config.TestListUrl, config.TestDetailsUrl);
 
     private StandaloneCodeEditor listScriptEditor = null!;
     private StandaloneCodeEditor detailsScriptEditor = null!;
@@ -39,12 +66,17 @@ public sealed partial class CustomScraperEditPage(
 
     protected override async Task OnInitializedAsync()
     {
+        await using var dbContext = await dbFactory.CreateDbContextAsync(_cts.Token);
         if (IsNew)
             config = new CustomScraperConfig();
         else
-            config = await dbContext.CustomScraperConfigs
+            config = await dbContext.CustomScraperConfigs.AsNoTracking()
                     .FirstOrDefaultAsync(c => c.Id == Id, _cts.Token)
              ?? throw new InvalidOperationException($"CustomScraperConfig with ID {Id} not found");
+
+        savedForm = CurrentForm(ScriptState.From(config));
+        if (!IsNew)
+            await LoadHistoryAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -90,9 +122,10 @@ public sealed partial class CustomScraperEditPage(
 
     public async Task SaveAsync()
     {
-        config.ListScraperScript = await listScriptEditor.GetValue();
-        config.DetailsScraperScript = await detailsScriptEditor.GetValue();
-        config.PaginationScript = await paginationScriptEditor.GetValue();
+        if (isWorking || isTesting)
+            return;
+
+        var scripts = await ReadScriptsAsync();
 
         if (string.IsNullOrWhiteSpace(config.DataOrigin) || string.IsNullOrWhiteSpace(config.Domain))
         {
@@ -100,7 +133,7 @@ public sealed partial class CustomScraperEditPage(
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(config.ListScraperScript))
+        if (string.IsNullOrWhiteSpace(scripts.List))
         {
             _toasts.PushMessage("List Scraper Script is required", ToastType.Warning);
             return;
@@ -111,18 +144,134 @@ public sealed partial class CustomScraperEditPage(
 
         try
         {
-            if (dbContext.Entry(config).State == EntityState.Detached)
-                dbContext.Add(config);
+            await using var dbContext = await dbFactory.CreateDbContextAsync(_cts.Token);
+            var entity = IsNew ? new CustomScraperConfig() : await dbContext.CustomScraperConfigs
+                .FirstOrDefaultAsync(c => c.Id == Id, _cts.Token)
+                ?? throw new InvalidOperationException("Custom scraper not found or access denied.");
+            if (IsNew)
+                dbContext.Add(entity);
+
+            scripts.ApplyTo(entity);
+            entity.DataOrigin = config.DataOrigin;
+            entity.Domain = config.Domain;
+            entity.TestListUrl = config.TestListUrl;
+            entity.TestDetailsUrl = config.TestDetailsUrl;
 
             await dbContext.SaveChangesAsync(_cts.Token);
+            scripts.ApplyTo(config);
+            config.Id = entity.Id;
+            config.UpdatedAt = entity.UpdatedAt;
+            savedForm = CurrentForm(scripts);
             _toasts.PushMessage("Saved successfully");
 
             if (IsNew)
                 navigationManager.NavigateTo($"custom-scrapers/edit/{config.Id}", true);
+            else
+                await LoadHistoryAsync();
         }
         catch (Exception ex)
         {
             _toasts.PushMessage("Failed to save: " + ex.Message, ToastType.Danger);
+        }
+        finally
+        {
+            isWorking = false;
+        }
+    }
+
+    private async Task<ScriptState> ReadScriptsAsync()
+    {
+        var details = await detailsScriptEditor.GetValue();
+        var pagination = await paginationScriptEditor.GetValue();
+        return new ScriptState(await listScriptEditor.GetValue(),
+            details == (config.DetailsScraperScript ?? "") ? config.DetailsScraperScript : details,
+            pagination == (config.PaginationScript ?? "") ? config.PaginationScript : pagination,
+            config.DetailsScrapingEnabled);
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        await using var dbContext = await dbFactory.CreateDbContextAsync(_cts.Token);
+        var entity = await dbContext.CustomScraperConfigs.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == Id, _cts.Token)
+            ?? throw new InvalidOperationException("Custom scraper not found or access denied.");
+        activeScripts = ScriptState.From(entity);
+        history = await dbContext.CustomScraperScriptHistories.AsNoTracking()
+            .Where(h => h.CustomScraperConfigId == entity.Id)
+            .OrderByDescending(h => h.CreatedAt).ThenByDescending(h => h.Id)
+            .ToListAsync(_cts.Token);
+        selectedHistory = selectedHistory is null ? null : history.FirstOrDefault(h => h.Id == selectedHistory.Id);
+    }
+
+    private async Task CompareAsync(long historyId)
+    {
+        if (isWorking)
+            return;
+
+        isWorking = true;
+        try
+        {
+            await LoadHistoryAsync();
+            selectedHistory = history.FirstOrDefault(h => h.Id == historyId);
+            if (selectedHistory is null)
+                _toasts.PushMessage("History entry not found or access denied.", ToastType.Warning);
+        }
+        catch (Exception ex)
+        {
+            _toasts.PushMessage("Failed to load history: " + ex.Message, ToastType.Danger);
+        }
+        finally
+        {
+            isWorking = false;
+        }
+    }
+
+    private async Task RestoreAsync(long historyId)
+    {
+        if (isWorking || isTesting)
+            return;
+
+        isWorking = true;
+        try
+        {
+            var draft = await ReadScriptsAsync();
+            if (CurrentForm(draft) != savedForm && !await js.InvokeAsync<bool>("confirm",
+                    "There are unsaved changes. Restore will discard unsaved scripts and the Details Scraping Enabled flag. " +
+                    "Other fields (Data Origin, Domain and test URLs) will remain unsaved in the form. Continue?"))
+                return;
+
+            if (!await js.InvokeAsync<bool>("confirm",
+                    "Restore this history entry? Only the three complete scripts and Details Scraping Enabled will be saved. " +
+                    "Data Origin, Domain and test URLs will NOT be saved or restored. The current saved scripts will be retained in history if changed."))
+                return;
+
+            await using var dbContext = await dbFactory.CreateDbContextAsync(_cts.Token);
+            var entity = await dbContext.CustomScraperConfigs
+                .FirstOrDefaultAsync(c => c.Id == Id, _cts.Token)
+                ?? throw new InvalidOperationException("Custom scraper not found or access denied.");
+            var entry = await dbContext.CustomScraperScriptHistories.AsNoTracking()
+                .FirstOrDefaultAsync(h => h.Id == historyId && h.CustomScraperConfigId == entity.Id, _cts.Token)
+                ?? throw new InvalidOperationException("History entry not found or access denied.");
+            var restored = ScriptState.From(entry);
+            var changed = restored != ScriptState.From(entity);
+            if (changed)
+            {
+                restored.ApplyTo(entity);
+                await dbContext.SaveChangesAsync(_cts.Token);
+            }
+
+            restored.ApplyTo(config);
+            await listScriptEditor.SetValue(restored.List);
+            await detailsScriptEditor.SetValue(restored.Details ?? "");
+            await paginationScriptEditor.SetValue(restored.Pagination ?? "");
+            savedForm = new FormState(restored, entity.DataOrigin, entity.Domain, entity.TestListUrl, entity.TestDetailsUrl);
+            await LoadHistoryAsync();
+            _toasts.PushMessage(changed ? "Scripts restored successfully. Other fields were not saved." :
+                "Scripts already match the saved state. No history entry was created. Other fields were not saved.");
+        }
+        catch (Exception ex)
+        {
+            _toasts.PushMessage("Failed to restore: " + ex.Message, ToastType.Danger);
         }
         finally
         {

@@ -3,6 +3,12 @@
 @using BlazorBootstrap
 @using BlazorMonaco.Editor
 
+@if (config is null)
+{
+    <p>Loading custom scraper...</p>
+}
+else
+{
 <AppPageTitle Title="@(IsNew ? "New Custom Scraper" : $"Edit - {config.DataOrigin}")"/>
 
 <NavigationLock OnBeforeInternalNavigation="OnBeforeInternalNavigation"/>
@@ -75,7 +81,7 @@
 </div>
 
 <div class="d-flex gap-2 mb-4">
-    <button class="btn btn-primary" @onclick="SaveAsync" disabled="@isWorking">
+    <button class="btn btn-primary" @onclick="SaveAsync" disabled="@(isWorking || isTesting)">
         @if (isWorking)
         {
             <span class="spinner-border spinner-border-sm me-1"></span>
@@ -83,6 +89,83 @@
         Save
     </button>
 </div>
+
+@if (!IsNew)
+{
+    <section class="mb-4" aria-label="Script history">
+        <h4>Script history</h4>
+        <p class="text-muted">
+            Newest first. History contains the three complete scripts and Details Scraping Enabled only.
+            Comparisons use the active saved state, not unsaved editor contents.
+        </p>
+        @if (history.Count == 0)
+        {
+            <p>No script history yet.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead>
+                    <tr><th>Saved at (UTC)</th><th>Version ID</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var entry in history)
+                    {
+                        <tr @key="entry.Id">
+                            <td>@entry.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</td>
+                            <td>@entry.Id</td>
+                            <td>
+                                <button class="btn btn-outline-secondary btn-sm" disabled="@isWorking"
+                                        @onclick="() => CompareAsync(entry.Id)">Compare</button>
+                                <button class="btn btn-outline-warning btn-sm" disabled="@(isWorking || isTesting)"
+                                        @onclick="() => RestoreAsync(entry.Id)">Restore scripts and flag</button>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (selectedHistory is not null && activeScripts is not null)
+        {
+            var historical = ScriptState.From(selectedHistory);
+            <h5>Version @selectedHistory.Id compared with active saved state</h5>
+            <p class="@(historical == activeScripts ? "text-success" : "text-warning")">
+                @(historical == activeScripts ? "Identical scripts and flag." : "Scripts or flag differ.")
+            </p>
+            <table class="table table-sm">
+                <thead><tr><th>Flag</th><th>History</th><th>Active saved state</th></tr></thead>
+                <tbody>
+                <tr>
+                    <th>Details Scraping Enabled</th>
+                    <td>@historical.DetailsEnabled</td>
+                    <td>@activeScripts.DetailsEnabled</td>
+                </tr>
+                </tbody>
+            </table>
+            @foreach (var script in new[]
+                      {
+                          (Name: "List Scraper Script", Historical: historical.List, Active: activeScripts.List),
+                          (Name: "Details Scraper Script", Historical: historical.Details, Active: activeScripts.Details),
+                          (Name: "Pagination Script", Historical: historical.Pagination, Active: activeScripts.Pagination),
+                      })
+            {
+                <h6>@script.Name — @(script.Historical == script.Active ? "identical" : "different")</h6>
+                <div class="row">
+                    <div class="col-md-6">
+                        <strong>History</strong>
+                        <pre class="bg-dark text-light p-3 rounded script-history-code"><code>@(script.Historical is null ? "(null)" : script.Historical.Length == 0 ? "(empty string)" : script.Historical)</code></pre>
+                    </div>
+                    <div class="col-md-6">
+                        <strong>Active saved state</strong>
+                        <pre class="bg-dark text-light p-3 rounded script-history-code"><code>@(script.Active is null ? "(null)" : script.Active.Length == 0 ? "(empty string)" : script.Active)</code></pre>
+                    </div>
+                </div>
+            }
+        }
+    </section>
+}
 
 <hr/>
 
@@ -104,18 +187,18 @@
 </div>
 
 <div class="d-flex gap-2 mb-3">
-    <button class="btn btn-outline-primary btn-sm" @onclick="TestListScriptAsync" disabled="@isTesting">
+    <button class="btn btn-outline-primary btn-sm" @onclick="TestListScriptAsync" disabled="@(isTesting || isWorking)">
         Test List Script
     </button>
     <button class="btn btn-outline-primary btn-sm" @onclick="TestDetailsScriptAsync"
-            disabled="@(isTesting || !config.DetailsScrapingEnabled)">
+            disabled="@(isTesting || isWorking || !config.DetailsScrapingEnabled)">
         Test Details Script
     </button>
     <button class="btn btn-outline-primary btn-sm" @onclick="TestPaginationScriptAsync"
-            disabled="@isTesting">
+            disabled="@(isTesting || isWorking)">
         Test Pagination Script
     </button>
-    <button class="btn btn-outline-success btn-sm" @onclick="TestFullScenarioAsync" disabled="@isTesting">
+    <button class="btn btn-outline-success btn-sm" @onclick="TestFullScenarioAsync" disabled="@(isTesting || isWorking)">
         Test Full Scenario
     </button>
     @if (isTesting)
@@ -129,6 +212,7 @@
     <pre class="bg-dark text-light p-3 rounded"
          style="max-height: 400px; overflow-y: auto; font-size: 12px;"><code>@testResult</code></pre>
 }
+}
 
 <style>
     .editor-primary {
@@ -137,5 +221,11 @@
 
     .editor-secondary {
         height: 250px;
+    }
+
+    .script-history-code {
+        max-height: 400px;
+        overflow: auto;
+        white-space: pre;
     }
 </style>

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -23,6 +24,7 @@ public static class SetupPersistence
         services.RemoveAll<JobsDbContext>();
         services.RemoveAll<DbContextOptions<JobsDbContext>>();
         services.RemoveAll<DbContextOptions>();
+        services.RemoveAll<IDbContextOptionsConfiguration<JobsDbContext>>();
 
         // Register non-pooled factory (pooled factory can't resolve scoped services from root)
         services.AddDbContextFactory<JobsDbContext>((serviceProvider, options) =>
