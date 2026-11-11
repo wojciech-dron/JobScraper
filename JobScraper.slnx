@@ -9,6 +9,9 @@
         <File Path="CZYTAJ-TO.md" />
         <File Path="Directory.Build.props" />
         <File Path="README.md" />
+        <Project Path="docs/docs.csproj">
+            <Build Project="false" />
+        </Project>
     </Folder>
     <Folder Name="/solution items/.github/" />
     <Folder Name="/solution items/.github/workflows/">
