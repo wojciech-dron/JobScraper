@@ -89,7 +89,7 @@ Do opcjonalnych testów internetowych użytkownik udostępnił `AppSettings:Play
 
 # Delivery Steps
 
-### * Step 1: Wdrożyć wspólne wykonanie i walidację pojedynczych skryptów
+### ✓ Step 1: Wdrożyć wspólne wykonanie i walidację pojedynczych skryptów
 Testy pojedynczych skryptów korzystają z izolowanego `ICustomScriptTester` i zwracają ustrukturyzowaną diagnostykę.
 - Zaimplementować `CustomScriptTester`, `ScriptContractValidator` i ograniczenia przeglądarki w `Logic/Validation/`.
 - Dostosować `TestCustomScript`, zachowując `RawResult` oraz wzbogacanie wynagrodzeń.
@@ -97,7 +97,7 @@ Testy pojedynczych skryptów korzystają z izolowanego `ICustomScriptTester` i z
 - Dodać testy kontraktów, izolacji, błędów dostępu, timeoutów i anulowania.
 - Po weryfikacji utworzyć osobny commit zmian tego etapu zgodnie z zasadami commitowania.
 
-###   Step 2: Połączyć pełny scenariusz z rzeczywistą walidacją paginacji
+### * Step 2: Połączyć pełny scenariusz z rzeczywistą walidacją paginacji
 Wspólny tester sprawdza przepływ lista → paginacja → lista → szczegóły.
 - Zaimplementować `TestScenarioAsync` i dostosować `TestFullScenario` jako adapter.
 - Przekazać skrypt listy do testu paginacji i respektować flagę wymaganych szczegółów.

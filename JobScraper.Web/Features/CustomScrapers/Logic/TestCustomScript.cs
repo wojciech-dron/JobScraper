@@ -11,6 +11,7 @@ public partial class TestCustomScript
     public record Command(string TestUrl, string Script, ScriptType Type) : IRequest<ErrorOr<Response>>
     {
         public bool DetailsRequired { get; init; } = true;
+        public string ListScript { get; init; } = "";
     }
 
     public record Response(string RawResult)
@@ -39,22 +40,32 @@ public partial class TestCustomScript
                 return Error.Validation("TestUrl and Script are required");
 
             var result = await tester.TestAsync(new ScriptTestRequest(command.TestUrl, command.Script, command.Type,
-                DetailsRequired: command.DetailsRequired), ct);
+                ListScript: command.ListScript, DetailsRequired: command.DetailsRequired), ct);
             var rawResult = result.Validation.RawResult;
             try
             {
                 if (result.Validation.FormatErrors.Count == 0 && rawResult.Length > 0)
                     rawResult = command.Type switch
-                {
-                    ScriptType.List       => FormatListResult(rawResult),
-                    ScriptType.Details    => FormatDetailsResult(rawResult),
-                    ScriptType.Pagination => FormatPaginationResult(rawResult),
-                    _                     => rawResult,
-                };
-
+                    {
+                        ScriptType.List       => FormatListResult(rawResult),
+                        ScriptType.Details    => FormatDetailsResult(rawResult),
+                        ScriptType.Pagination when !string.IsNullOrWhiteSpace(command.ListScript)
+                                              => FormatScenarioResult(rawResult),
+                        ScriptType.Pagination => FormatPaginationResult(rawResult),
+                        _                     => rawResult,
+                    };
             }
             catch (JsonException) { }
             return new Response(rawResult) { Validation = result.Validation };
+        }
+
+        internal static string FormatScenarioResult(string rawResult)
+        {
+            var summary = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rawResult, JsonOptions) ?? [];
+            var display = summary.ToDictionary(x => x.Key, x => (object?)x.Value);
+            if (summary.TryGetValue("FirstOffer", out var offer) && offer.ValueKind == JsonValueKind.Object)
+                display["FirstOffer"] = JsonSerializer.Deserialize<JsonElement>(FormatListResult($"[{offer.GetRawText()}]"))[0];
+            return JsonSerializer.Serialize(display, JsonOptions);
         }
 
         private static string FormatListResult(string rawResult)

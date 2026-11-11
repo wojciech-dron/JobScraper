@@ -3,7 +3,7 @@ using Microsoft.Playwright;
 
 namespace JobScraper.Web.Features.CustomScrapers.Logic.Validation;
 
-internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transport, CancellationToken ct)
+internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transport, CancellationToken ct, int maxRequests = 100)
 {
     private const string Policy = "default-src http: https:; script-src http: https: 'unsafe-inline' 'unsafe-eval'; " +
         "style-src http: https: 'unsafe-inline'; connect-src http: https:; worker-src 'none'; frame-src 'none'; " +
@@ -49,8 +49,8 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
         {
             ct.ThrowIfCancellationRequested();
             var request = route.Request;
-            if (Interlocked.Increment(ref requestCount) > 100)
-                throw new PageAccessException("Przekroczono limit 100 żądań w teście.");
+            if (Interlocked.Increment(ref requestCount) > maxRequests)
+                throw new PageAccessException($"Przekroczono limit {maxRequests} żądań w teście.");
             if (request.Method != "GET" || !PublicNetworkPolicy.TryGetUri(request.Url, out var uri))
                 throw new PageAccessException("Zablokowano żądanie: dozwolony jest tylko GET do publicznego URL HTTP(S).");
             if (request.ResourceType is "websocket" or "manifest" || request.IsNavigationRequest && request.Frame != page.MainFrame)
@@ -58,7 +58,7 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
 
             var response = await transport.GetAsync(uri, ct);
             if (response.Body.Length > PublicPageTransport.MaxResponseBytes ||
-                Interlocked.Add(ref responseBytes, response.Body.Length) > 8_000_000)
+                Interlocked.Add(ref responseBytes, response.Body.Length) > maxRequests * 80_000L)
                 throw new PageAccessException("Przekroczono limit rozmiaru zasobów testu.");
             if (request.IsNavigationRequest && response.Status >= 400)
                 throw new PageAccessException($"Strona niedostępna: HTTP {response.Status} (możliwa blokada dostępu).");

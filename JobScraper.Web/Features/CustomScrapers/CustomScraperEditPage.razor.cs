@@ -312,7 +312,8 @@ public sealed partial class CustomScraperEditPage(
         }
 
         var script = await paginationScriptEditor.GetValue();
-        await RunTestAsync(config.TestListUrl, script, TestCustomScript.ScriptType.Pagination);
+        var listScript = await listScriptEditor.GetValue();
+        await RunTestAsync(config.TestListUrl, script, TestCustomScript.ScriptType.Pagination, listScript);
     }
 
     private async Task TestFullScenarioAsync()
@@ -344,12 +345,12 @@ public sealed partial class CustomScraperEditPage(
                     config.TestListUrl,
                     listScript,
                     paginationScript,
-                    detailsScript),
+                    detailsScript) { DetailsRequired = config.DetailsScrapingEnabled },
                 _cts.Token);
 
             testResult = result.IsError
                 ? $"Error: {result.FirstError.Description}"
-                : result.Value.RawResult;
+                : FormatTestResult(result.Value);
         }
         catch (Exception ex)
         {
@@ -361,7 +362,7 @@ public sealed partial class CustomScraperEditPage(
         }
     }
 
-    private async Task RunTestAsync(string url, string script, TestCustomScript.ScriptType type)
+    private async Task RunTestAsync(string url, string script, TestCustomScript.ScriptType type, string listScript = "")
     {
         if (string.IsNullOrWhiteSpace(url))
         {
@@ -381,12 +382,16 @@ public sealed partial class CustomScraperEditPage(
 
         try
         {
-            var result = await mediator.Send(new TestCustomScript.Command(url, script, type), _cts.Token);
+            var result = await mediator.Send(new TestCustomScript.Command(url, script, type)
+            {
+                DetailsRequired = config.DetailsScrapingEnabled,
+                ListScript = listScript,
+            }, _cts.Token);
 
             if (result.IsError)
                 testResult = $"Error: {result.FirstError.Description}";
             else
-                testResult = result.Value.RawResult;
+                testResult = FormatTestResult(result.Value);
         }
         catch (Exception ex)
         {
@@ -395,6 +400,28 @@ public sealed partial class CustomScraperEditPage(
         finally
         {
             isTesting = false;
+        }
+    }
+
+    private static string FormatTestResult(TestCustomScript.Response response)
+    {
+        if (response.Validation is not { } validation)
+            return response.RawResult;
+
+        var lines = new List<string> { validation.IsValid ? "Validation: OK" : "Validation: FAILED" };
+        AddSection("Page access", validation.PageAccessErrors);
+        AddSection("Execution", validation.ExecutionErrors);
+        AddSection("Format", validation.FormatErrors);
+        AddSection("Quality", validation.QualityIssues);
+        AddSection("Warnings", validation.Warnings);
+        if (!string.IsNullOrWhiteSpace(response.RawResult))
+            lines.AddRange(["", response.RawResult]);
+        return string.Join(Environment.NewLine, lines);
+
+        void AddSection(string title, IReadOnlyList<string> items)
+        {
+            if (items.Count > 0)
+                lines.Add($"{title}:{Environment.NewLine}- {string.Join(Environment.NewLine + "- ", items)}");
         }
     }
 
