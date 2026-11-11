@@ -19,6 +19,10 @@
 <div class="row">
     <div class="col-lg-6">
         <StatusMessage Message="@Message"/>
+        <div class="alert alert-info" role="note">
+            Rejestracja wiąże się z przetwarzaniem danych osobowych. Przed utworzeniem konta
+            <a href="/privacy">zapoznaj się z informacją o przetwarzaniu danych</a>.
+        </div>
         <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register">
             <DataAnnotationsValidator/>
             <h2>Create a new account.</h2>

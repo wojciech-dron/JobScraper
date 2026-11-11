@@ -1,0 +1,75 @@
+@page "/privacy"
+
+<AppPageTitle Title="Informacja o przetwarzaniu danych"/>
+
+<h1>Informacja o przetwarzaniu danych</h1>
+
+<div class="alert alert-warning" role="note">
+    Przed udostępnieniem tej informacji uzupełnij podstawy prawne, konkretnego dostawcę AI,
+    ewentualne transfery poza EOG oraz okresy przechowywania właściwe dla tej instancji.
+</div>
+
+<h2>Administrator i kontakt</h2>
+<p><strong>Administrator:</strong> Wojciech Droń</p>
+<p><strong>Kontakt:</strong> dronw96@gmail.com</p>
+
+<h2>Cele i podstawy przetwarzania</h2>
+<p>
+    Dane są przetwarzane w celu utworzenia i obsługi konta, udostępniania funkcji JobScraper,
+    pobierania i zapisywania ofert pracy oraz — jeśli użytkownik korzysta z tych funkcji —
+    przechowywania CV i przygotowywania jego treści przy użyciu AI.
+</p>
+
+<h2>Zakres danych</h2>
+<ul>
+    <li>dane konta, w tym adres e-mail, nazwa użytkownika oraz dane potrzebne do uwierzytelnienia;</li>
+    <li>źródła ofert, adresy, filtry i ustawienia scrapowania;</li>
+    <li>treść pobranych ofert (która może zawierać dane osób wymienionych w ogłoszeniu), ich przypisania, statusy oraz dane dotyczące aplikacji;</li>
+    <li>dane techniczne i logi działania usługi;</li>
+    <li>
+        dla użytkowników korzystających z funkcji CV lub AI: treść CV, obrazy, ustawienia dokumentu
+        i historia rozmów z AI, jeśli funkcja AI jest używana. Dostęp do funkcji CV mają osoby z rolą
+        <code>CvManagement</code>; funkcje AI Summary są dostępne dla ról <code>AiSummary</code> i
+        <code>Admin</code>.
+    </li>
+</ul>
+
+<h2>Odbiorcy i przekazywanie danych</h2>
+<p>
+    Aplikacja, baza danych, pliki i logi są przechowywane na prywatnym serwerze administratora.
+    Administrator sam utrzymuje serwer oraz reverse proxy i nie korzysta z zewnętrznego dostawcy
+    hostingu aplikacji. Cloudflare obsługuje DNS domeny. Jeśli dla domeny włączono proxy Cloudflare,
+    Cloudflare pośredniczy również w ruchu HTTP/HTTPS i może przetwarzać adres IP użytkownika oraz
+    informacje przesyłane w żądaniach. W każdym przypadku połączenie z aplikacją trafia przez reverse
+    proxy działający na prywatnym serwerze administratora.
+</p>
+<p>
+    W przypadku funkcji AI dane mogą być przekazywane dostawcy skonfigurowanemu dla tej instancji.
+    Funkcje AI mogą przekazywać treść CV i ofert pracy do tego dostawcy. Jego nazwa zależy od
+    konfiguracji wdrożenia.
+</p>
+<p>
+    Informacja o ewentualnym przekazywaniu danych poza Europejski Obszar Gospodarczy oraz podstawie
+    takiego transferu zależy od skonfigurowanego dostawcy AI.
+</p>
+
+<h2>Okres przechowywania</h2>
+<p>
+    Aplikacja nie usuwa automatycznie zapisanych danych aplikacyjnych. Usunięcie konta usuwa konto
+    Identity, ale nie usuwa automatycznie powiązanych rekordów aplikacji, ofert, ustawień ani CV.
+    Dane aplikacyjne wymagają ręcznego usunięcia. Uzupełnij okresy przechowywania lub kryteria ich
+    ustalania dla publicznej instancji.
+</p>
+<p>
+    Domyślna konfiguracja zapisuje logi o poziomie ostrzeżenia lub wyższym w plikach rotowanych
+    dziennie i zachowuje do 30 plików. Sprawdź ustawienia logowania wdrożonej instancji.
+</p>
+
+<h2>Prawa użytkownika</h2>
+<p>
+    Użytkownik może — w przypadkach przewidzianych prawem — żądać dostępu do danych, ich
+    sprostowania, usunięcia lub ograniczenia przetwarzania, wnieść sprzeciw albo żądać
+    przeniesienia danych. Przysługuje mu również prawo wniesienia skargi do Prezesa Urzędu
+    Ochrony Danych Osobowych. W sprawach dotyczących danych skontaktuj się z administratorem
+    pod adresem wskazanym powyżej.
+</p>

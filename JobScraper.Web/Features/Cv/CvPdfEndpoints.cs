@@ -1,6 +1,8 @@
 ﻿using JobScraper.Web.Features.Cv.PdfGeneration;
+using JobScraper.Web.Modules.Auth;
 using JobScraper.Web.Modules.Persistence;
 using Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +13,7 @@ public static class CvPdfEndpoints
     public static IEndpointRouteBuilder MapCvPdfEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/cv")
-            .RequireAuthorization();
+            .RequireAuthorization(new AuthorizeAttribute { Roles = AppRoles.CvManagement });
 
         group.MapGet("/{id:long}/pdf", GetPdf);
 

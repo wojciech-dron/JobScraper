@@ -1,3 +1,4 @@
 ﻿@using Microsoft.AspNetCore.Authorization
+@using JobScraper.Web.Modules.Auth
 
-@attribute [Authorize]
+@attribute [Authorize(Roles = AppRoles.CvManagement)]

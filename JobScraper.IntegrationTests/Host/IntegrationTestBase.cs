@@ -62,6 +62,6 @@ public abstract class IntegrationTestBase : IAsyncLifetime
 
     protected HttpClient GetAnonymousClient() => Fixture.AnonymousClient.Value;
 
-    protected HttpClient GetAuthenticatedClient(string? email = null) =>
-        Fixture.CreateAuthenticatedClient(email ?? CurrentUserName);
+    protected HttpClient GetAuthenticatedClient(string? email = null, params string[] roles) =>
+        Fixture.CreateAuthenticatedClient(email ?? CurrentUserName, roles);
 }

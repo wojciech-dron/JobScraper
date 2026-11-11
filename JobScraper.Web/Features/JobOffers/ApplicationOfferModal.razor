@@ -92,7 +92,7 @@
                         <label for="sentCv">Sent CV:</label>
                         <InputText id="sentCv" @bind-Value="@_application.SentCv" class="form-control" list="cv-names-list"/>
                         <datalist id="cv-names-list">
-                            @if (_relatedCvName is not null)
+                            @if (_cvManagementRole && _relatedCvName is not null)
                             {
                                 <option value="@_relatedCvName"/>
                             }
@@ -172,13 +172,13 @@
                     <button class="btn btn-primary">Go to offer page</button>
                 </a>
 
-                @if (_existingCvId > 0)
+                @if (_cvManagementRole && _existingCvId > 0)
                 {
                     <a href="/cv/prepare-with-ai/@_existingCvId">
                         <button class="btn btn-success">Prepare CV with AI</button>
                     </a>
                 }
-                else
+                else if (_cvManagementRole)
                 {
                     <button class="btn btn-success" @onclick="CreateDedicatedCv">Create dedicated CV</button>
                 }
@@ -224,6 +224,7 @@
     private bool _isEdit;
     private bool _canAiSummary;
     private bool _aiSummaryRole;
+    private bool _cvManagementRole;
     private DuplicateCvModal _duplicateCvModal = null!;
     private Modal _modal = default!;
     private JobsDbContext _context = null!;
@@ -246,6 +247,7 @@
         _context = await DbContextFactory.CreateDbContextAsync();
         var authState = await AuthStateTask;
         _aiSummaryRole = authState.User.IsInRole(AppRoles.AiSummary);
+        _cvManagementRole = authState.User.IsInRole(AppRoles.CvManagement);
     }
 
     public async Task ShowAsync(UserOffer jobOffer)
@@ -271,10 +273,13 @@
                 .CountAsync();
         }
 
-        (_existingCvId, _relatedCvName) = await _context.UserOffers
-            .Where(o => o.OfferUrl == _offer.OfferUrl && o.Cv != null)
-            .Select(o => new ValueTuple<long, string?>(o.Cv!.Id, o.Cv!.Name))
-            .FirstOrDefaultAsync();
+        if (_cvManagementRole)
+        {
+            (_existingCvId, _relatedCvName) = await _context.UserOffers
+                .Where(o => o.OfferUrl == _offer.OfferUrl && o.Cv != null)
+                .Select(o => new ValueTuple<long, string?>(o.Cv!.Id, o.Cv!.Name))
+                .FirstOrDefaultAsync();
+        }
 
         await _modal.ShowAsync();
     }

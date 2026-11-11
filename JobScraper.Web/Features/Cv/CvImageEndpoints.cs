@@ -1,5 +1,7 @@
 ﻿using JobScraper.Web.Common.Entities;
+using JobScraper.Web.Modules.Auth;
 using JobScraper.Web.Modules.Persistence;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +14,7 @@ public static class CvImageEndpoints
     public static IEndpointRouteBuilder MapCvImageEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/cv-images")
-            .RequireAuthorization();
+            .RequireAuthorization(new AuthorizeAttribute { Roles = AppRoles.CvManagement });
 
         group.MapPost("/", UploadImage);
         group.MapGet("/{id:long}", GetImage);

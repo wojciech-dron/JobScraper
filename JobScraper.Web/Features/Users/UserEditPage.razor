@@ -82,7 +82,7 @@
     readonly List<ToastMessage> toasts = [];
     bool emailConfirmed;
     string? phoneNumber;
-    readonly List<string> allRoles = [AppRoles.Admin, AppRoles.AiSummary];
+    readonly List<string> allRoles = [AppRoles.Admin, AppRoles.AiSummary, AppRoles.CvManagement];
     HashSet<string> selectedRoles = [];
 
     protected override async Task OnInitializedAsync()

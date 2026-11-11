@@ -19,12 +19,17 @@ public sealed class TestAuthHandler(
     {
         var email = Context.Request.Headers["X-Test-User"].FirstOrDefault() ?? DefaultUserEmail;
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(ClaimTypes.Name, email),
             new Claim(ClaimTypes.Email, email),
             new Claim(ClaimTypes.NameIdentifier, email),
         };
+
+        var roles = Context.Request.Headers["X-Test-Roles"]
+            .ToString()
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
 
         var identity = new ClaimsIdentity(claims, SchemeName);
         var principal = new ClaimsPrincipal(identity);

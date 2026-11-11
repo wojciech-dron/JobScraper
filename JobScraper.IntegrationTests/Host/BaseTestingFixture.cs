@@ -20,11 +20,13 @@ public class BaseTestingFixture : IAsyncLifetime
 
     public Lazy<HttpClient> AnonymousClient => new(factory.CreateClient());
 
-    public HttpClient CreateAuthenticatedClient(string email = TestAuthHandler.DefaultUserEmail)
+    public HttpClient CreateAuthenticatedClient(string email = TestAuthHandler.DefaultUserEmail, params string[] roles)
     {
         var client = factory.CreateDefaultClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName);
         client.DefaultRequestHeaders.Add("X-Test-User", email);
+        if (roles.Length > 0)
+            client.DefaultRequestHeaders.Add("X-Test-Roles", string.Join(",", roles));
         return client;
     }
 
