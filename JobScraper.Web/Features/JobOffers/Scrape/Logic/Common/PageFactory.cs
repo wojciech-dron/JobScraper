@@ -26,6 +26,8 @@ internal sealed class DefaultPageFactory : IPageFactory
 
     public required AppSettings AppSettings { get; set; }
     public required ScraperConfig ScrapeConfig { get; set; }
+    public bool IsolatedValidation { get; init; }
+    public CancellationToken ValidationCancellation { get; init; }
 
     public async ValueTask DisposeAsync()
     {
@@ -43,16 +45,20 @@ internal sealed class DefaultPageFactory : IPageFactory
     {
         await DisposeAsync();
 
-        _playwright = await Playwright.CreateAsync();
+        var playwright = await Playwright.CreateAsync();
+        _playwright = playwright;
+        using var startupCancellation = IsolatedValidation ? ValidationCancellation.Register(playwright.Dispose) : default;
+        if (IsolatedValidation)
+            ValidationCancellation.ThrowIfCancellationRequested();
 
-        if (AppSettings is { ContainerizedApp: false, PlaywrightMode: PlaywrightModeEnum.Local })
+        if (!IsolatedValidation && AppSettings is { ContainerizedApp: false, PlaywrightMode: PlaywrightModeEnum.Local })
             Install();
 
         var browserType = ScrapeConfig.BrowserType switch
         {
-            BrowserTypeEnum.Chromium => _playwright.Chromium,
-            BrowserTypeEnum.Firefox  => _playwright.Firefox,
-            BrowserTypeEnum.Webkit   => _playwright.Webkit,
+            BrowserTypeEnum.Chromium => playwright.Chromium,
+            BrowserTypeEnum.Firefox  => playwright.Firefox,
+            BrowserTypeEnum.Webkit   => playwright.Webkit,
             _                        => throw new ArgumentOutOfRangeException(nameof(ScrapeConfig), ScrapeConfig.BrowserType, null),
         };
 
@@ -63,10 +69,26 @@ internal sealed class DefaultPageFactory : IPageFactory
             _ => throw new ArgumentOutOfRangeException(nameof(AppSettings), AppSettings.PlaywrightMode, null),
         };
 
-        var page = await _browser.NewPageAsync(new BrowserNewPageOptions
+        IPage page;
+        if (IsolatedValidation)
         {
-            UserAgent = UserAgentStrings[Random.Shared.Next() % UserAgentStrings.Length],
-        });
+            var context = await _browser.NewContextAsync(new BrowserNewContextOptions
+            {
+                AcceptDownloads = false,
+                ServiceWorkers = ServiceWorkerPolicy.Block,
+                Offline = true,
+                Proxy = new Proxy { Server = "http://127.0.0.1:9", Bypass = "<-loopback>" },
+                Permissions = [],
+            });
+            page = await context.NewPageAsync();
+        }
+        else
+        {
+            page = await _browser.NewPageAsync(new BrowserNewPageOptions
+            {
+                UserAgent = UserAgentStrings[Random.Shared.Next() % UserAgentStrings.Length],
+            });
+        }
 
         page.SetDefaultTimeout(5           * 60 * 1000);
         page.SetDefaultNavigationTimeout(5 * 60 * 1000);
@@ -89,7 +111,14 @@ internal sealed class DefaultPageFactory : IPageFactory
     private async Task<IBrowser> LaunchLocalBrowser(IBrowserType browserType)
         => await browserType.LaunchAsync(new BrowserTypeLaunchOptions
         {
-            Headless = !ScrapeConfig.ShowBrowserWhenScraping,
+            Headless = IsolatedValidation || !ScrapeConfig.ShowBrowserWhenScraping,
+            Timeout = IsolatedValidation ? 10_000 : null,
+            Args = IsolatedValidation && ScrapeConfig.BrowserType == BrowserTypeEnum.Chromium
+                ? ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic", "--disable-background-networking"]
+                : null,
+            FirefoxUserPrefs = IsolatedValidation && ScrapeConfig.BrowserType == BrowserTypeEnum.Firefox
+                ? new Dictionary<string, object> { ["media.peerconnection.enabled"] = false }
+                : null,
         });
 
     private async Task<IBrowser> ConnectOverCdpAsync(IBrowserType browserType)
@@ -97,6 +126,7 @@ internal sealed class DefaultPageFactory : IPageFactory
         if (string.IsNullOrWhiteSpace(AppSettings.CdpEndpointUrl))
             throw new ArgumentException("Playwright connection string is not set");
 
-        return await browserType.ConnectOverCDPAsync(AppSettings.CdpEndpointUrl, new BrowserTypeConnectOverCDPOptions());
+        return await browserType.ConnectOverCDPAsync(AppSettings.CdpEndpointUrl,
+            new BrowserTypeConnectOverCDPOptions { Timeout = IsolatedValidation ? 10_000 : null });
     }
 }

@@ -1,6 +1,7 @@
 using JobScraper.IntegrationTests.Host.HttpMocks;
 using JobScraper.IntegrationTests.Host.Persistence;
 using JobScraper.IntegrationTests.Host.Services;
+using JobScraper.Web.Features.CustomScrapers.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -8,6 +9,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using NSubstitute;
 
 namespace JobScraper.IntegrationTests.Host;
 
@@ -47,6 +49,13 @@ internal sealed class WebApiTestFactory(string connectionString) : WebApplicatio
             s.MockAllHttpClients();
             s.AddTimeProviderMock();
             s.AddObjectMother();
+            s.AddSingleton(_ =>
+            {
+                var agent = Substitute.For<IScriptRepairAgent>();
+                agent.ProposeAsync(Arg.Any<RepairAgentRequest>(), Arg.Any<CancellationToken>())
+                    .Returns(Task.FromException<string>(new InvalidOperationException("Configure the AI boundary explicitly before testing repair.")));
+                return agent;
+            });
 
             s.AddAuthentication(TestAuthHandler.SchemeName)
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(

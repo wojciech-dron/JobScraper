@@ -272,3 +272,4 @@ __pycache__/
 /JobScraper.Tests/Features/Cv/PdfGeneration/CV_output.pdf
 /.claude/
 /JobScraper.IntegrationTests/Features/Cv/Pdf/output.pdf
+/.test-browser-deps/**

@@ -1,5 +1,6 @@
 using FluentValidation;
 using JobScraper.Web.Blazor;
+using JobScraper.Web.Features.CustomScrapers;
 using JobScraper.Web.Features.Cv;
 using JobScraper.Web.Features.JobOffers.Scrape;
 using JobScraper.Web.Integration;
@@ -26,6 +27,7 @@ builder.AddPersistence();
 builder.AddJobs();
 builder.ConfigureSecurity();
 builder.AddScrapeServices();
+builder.AddCustomScraperServices();
 builder.Services.AddUserProvider();
 builder.Services.AddTimeProvider();
 builder.AddIntegrationServices();

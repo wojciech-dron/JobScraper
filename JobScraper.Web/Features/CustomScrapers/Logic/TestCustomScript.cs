@@ -1,22 +1,22 @@
 using System.Text.Json;
 using ErrorOr;
-using JobScraper.Web.Common.Entities;
-using JobScraper.Web.Common.Models;
 using JobScraper.Web.Features.CustomScrapers.Models;
 using JobScraper.Web.Features.JobOffers.Scrape.Logic.Common;
-using JobScraper.Web.Modules.Persistence;
 using Mediator;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
-using Microsoft.Playwright;
 
 namespace JobScraper.Web.Features.CustomScrapers.Logic;
 
 public partial class TestCustomScript
 {
-    public record Command(string TestUrl, string Script, ScriptType Type) : IRequest<ErrorOr<Response>>;
+    public record Command(string TestUrl, string Script, ScriptType Type) : IRequest<ErrorOr<Response>>
+    {
+        public bool DetailsRequired { get; init; } = true;
+    }
 
-    public record Response(string RawResult);
+    public record Response(string RawResult)
+    {
+        public ScriptValidation? Validation { get; init; }
+    }
 
     public enum ScriptType
     {
@@ -25,10 +25,7 @@ public partial class TestCustomScript
         Pagination,
     }
 
-    public sealed partial class Handler(
-        IOptions<AppSettings> appSettings,
-        JobsDbContext dbContext,
-        ILogger<Handler> logger) : IRequestHandler<Command, ErrorOr<Response>>, IAsyncDisposable
+    public sealed class Handler(ICustomScriptTester tester) : IRequestHandler<Command, ErrorOr<Response>>
     {
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
@@ -36,49 +33,18 @@ public partial class TestCustomScript
             WriteIndented = true,
         };
 
-        private DefaultPageFactory? _pageFactory;
-
-        [LoggerMessage(LogLevel.Information, "Testing {ScriptType} script against {TestUrl}")]
-        private static partial void LogTesting(ILogger logger, ScriptType scriptType, string testUrl);
-
-        [LoggerMessage(LogLevel.Error, "Test script execution failed")]
-        private static partial void LogTestFailed(ILogger logger, Exception exception);
-
         public async ValueTask<ErrorOr<Response>> Handle(Command command, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(command.TestUrl) || string.IsNullOrWhiteSpace(command.Script))
                 return Error.Validation("TestUrl and Script are required");
 
-            LogTesting(logger, command.Type, command.TestUrl);
-
-            IPage? page = null;
+            var result = await tester.TestAsync(new ScriptTestRequest(command.TestUrl, command.Script, command.Type,
+                DetailsRequired: command.DetailsRequired), ct);
+            var rawResult = result.Validation.RawResult;
             try
             {
-                var scrapeConfig = await dbContext.ScraperConfigs.AsNoTracking().FirstAsync(ct);
-
-                _pageFactory = new DefaultPageFactory
-                {
-                    AppSettings = appSettings.Value,
-                    ScrapeConfig = scrapeConfig,
-                };
-
-                page = await _pageFactory.NewPageAsync();
-                await page.GotoAsync(command.TestUrl,
-                    new PageGotoOptions
-                    {
-                        Timeout = 30_000,
-                    });
-                await page.WaitForTimeoutAsync(3000);
-
-                var rawResult = command.Type switch
-                {
-                    ScriptType.Pagination => await page.EvaluateAsync<string>(
-                        $"(pageNumber) => {{ const fn = {command.Script}; return fn(pageNumber); }}",
-                        1),
-                    _ => await page.EvaluateAsync<string>(command.Script),
-                };
-
-                var prettyResult = command.Type switch
+                if (result.Validation.FormatErrors.Count == 0 && rawResult.Length > 0)
+                    rawResult = command.Type switch
                 {
                     ScriptType.List       => FormatListResult(rawResult),
                     ScriptType.Details    => FormatDetailsResult(rawResult),
@@ -86,18 +52,9 @@ public partial class TestCustomScript
                     _                     => rawResult,
                 };
 
-                return new Response(prettyResult);
             }
-            catch (Exception ex)
-            {
-                LogTestFailed(logger, ex);
-                return Error.Failure(description: ex.Message);
-            }
-            finally
-            {
-                if (page is not null)
-                    await page.CloseAsync();
-            }
+            catch (JsonException) { }
+            return new Response(rawResult) { Validation = result.Validation };
         }
 
         private static string FormatListResult(string rawResult)
@@ -145,10 +102,5 @@ public partial class TestCustomScript
             return JsonSerializer.Serialize(data, JsonOptions);
         }
 
-        public async ValueTask DisposeAsync()
-        {
-            if (_pageFactory is not null)
-                await _pageFactory.DisposeAsync();
-        }
     }
 }
