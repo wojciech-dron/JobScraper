@@ -5,7 +5,7 @@ namespace JobScraper.Web.Features.Cv.PdfGeneration;
 public class LayoutConfig
 {
     // general
-    public string FontFamily { get; set; } = Fonts.Verdana;
+    public string FontFamily { get; set; } = "Verdana";
     public float MarginCm { get; set; } = 0.8f;
     public string PageBackgroundColor { get; set; } = Colors.Grey.Lighten2;
     public string UrlColor { get; set; } = Colors.Black;

@@ -1,7 +1,8 @@
 ﻿using System.Text;
 using JobScraper.Web.Features.Cv.PdfGeneration;
+using JobScraper.Web.Modules.QuestPdf;
+using Microsoft.AspNetCore.Builder;
 using QuestPDF;
-using QuestPDF.Infrastructure;
 using Shouldly;
 
 namespace JobScraper.Tests.Features.Cv.PdfGeneration;
@@ -15,8 +16,8 @@ public class GenerateCvPdfFromMarkdownTests
 
     public GenerateCvPdfFromMarkdownTests()
     {
-        Settings.EnableDebugging = true;
-        Settings.License = LicenseType.Community;
+        Settings.EnableDetailedLayoutErrors = true;
+        WebApplication.CreateBuilder().AddQuestPdf();
     }
 
     [Fact]
@@ -32,14 +33,13 @@ public class GenerateCvPdfFromMarkdownTests
 
         var projectDir = Path.Combine(currentDir!.FullName, "JobScraper.Tests");
         var markdownPath = Path.Combine(projectDir, "Features", "Cv", "PdfGeneration", "CV_content.md");
-        var outputPath = Path.Combine(projectDir, "Features", "Cv", "PdfGeneration", "CV_output.pdf");
+        var outputPath = Path.Combine(AppContext.BaseDirectory, "CV_output.pdf");
         var imagePath = Path.Combine(projectDir, "Features", "Cv", "PdfGeneration", "image.jpg");
 
         if (!File.Exists(markdownPath))
         {
             // Fallback for different environments
             markdownPath = Path.Combine(AppContext.BaseDirectory, "Features", "Cv", "CV_content.md");
-            outputPath = Path.Combine(Path.GetDirectoryName(markdownPath)!, "CV_output.pdf");
             imagePath = Path.Combine(Path.GetDirectoryName(markdownPath)!, "image.jpg");
         }
 
@@ -62,5 +62,18 @@ public class GenerateCvPdfFromMarkdownTests
         File.Exists(outputPath).ShouldBeTrue();
         var header = Encoding.ASCII.GetString([.. resultBytes.Take(4)]);
         header.ShouldBe("%PDF");
+    }
+
+    [Fact]
+    public async Task GenerateCvPdf_WithUnavailableFonts_UsesFallback()
+    {
+        var handler = new GenerateCvPdfFromMarkdown.Handler();
+        var content = new CvContent("# Example\n\n```csharp\nvar value = 1;\n```");
+        var layout = new LayoutConfig { FontFamily = "JobScraper unavailable font" };
+
+        var result = await handler.Handle(new GenerateCvPdfFromMarkdown.Request(content, layout), CancellationToken.None);
+
+        result.IsError.ShouldBeFalse();
+        Encoding.ASCII.GetString(result.Value[..4]).ShouldBe("%PDF");
     }
 }

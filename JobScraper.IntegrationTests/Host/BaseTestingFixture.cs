@@ -77,4 +77,4 @@ public class BaseTestingFixture : IAsyncLifetime
 }
 
 [CollectionDefinition]
-public class TestingDatabaseFixtureCol : ICollectionFixture<BaseTestingFixture>, ICollectionFixture<PostgresContainer>;
+public class TestingDatabaseFixtureCol : ICollectionFixture<BaseTestingFixture>;

@@ -185,7 +185,7 @@ public class GenerateCvPdfFromMarkdown
                         .BorderColor(Colors.Grey.Lighten2)
                         .CornerRadius(4)
                         .Text(GetLeafText(codeBlock))
-                        .FontFamily(Fonts.Consolas)
+                        .FontFamily("Consolas")
                         .FontSize(layoutConfig.DefaultFontSize - 0.5f);
                     break;
 
