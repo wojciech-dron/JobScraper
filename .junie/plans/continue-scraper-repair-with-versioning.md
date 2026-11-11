@@ -97,7 +97,7 @@ Testy pojedynczych skryptów korzystają z izolowanego `ICustomScriptTester` i z
 - Dodać testy kontraktów, izolacji, błędów dostępu, timeoutów i anulowania.
 - Po weryfikacji utworzyć osobny commit zmian tego etapu zgodnie z zasadami commitowania.
 
-### * Step 2: Połączyć pełny scenariusz z rzeczywistą walidacją paginacji
+### ✓ Step 2: Połączyć pełny scenariusz z rzeczywistą walidacją paginacji
 Wspólny tester sprawdza przepływ lista → paginacja → lista → szczegóły.
 - Zaimplementować `TestScenarioAsync` i dostosować `TestFullScenario` jako adapter.
 - Przekazać skrypt listy do testu paginacji i respektować flagę wymaganych szczegółów.
@@ -105,7 +105,7 @@ Wspólny tester sprawdza przepływ lista → paginacja → lista → szczegóły
 - Dodać fixture HTML i testy integracyjne poprawnego działania oraz pozornej paginacji.
 - Po weryfikacji utworzyć osobny commit zmian tego etapu zgodnie z zasadami commitowania.
 
-###   Step 3: Dokończyć agenta i ograniczoną pętlę naprawy
+### ✓ Step 3: Dokończyć agenta i ograniczoną pętlę naprawy
 `RepairCustomScript` zwraca wyłącznie propozycję, która przeszła wymaganą walidację.
 - Zaimplementować `ScriptRepairAgent` przez istniejący Semantic Kernel i zarejestrować `IScriptRepairAgent`.
 - Uzupełnić orkiestrację, przekazywanie diagnostyki, test scenariusza, limity prób i czasu oraz obsługę anulowania.
@@ -113,7 +113,7 @@ Wspólny tester sprawdza przepływ lista → paginacja → lista → szczegóły
 - Dodać testy rzeczywistej orkiestracji z kontrolowanymi odpowiedziami granicy AI, bez zapisów konfiguracji i historii.
 - Po weryfikacji utworzyć osobny commit zmian tego etapu zgodnie z zasadami commitowania.
 
-###   Step 4: Dodać akceptację propozycji w edytorze z zachowaniem wersjonowania
+### * Step 4: Dodać akceptację propozycji w edytorze z zachowaniem wersjonowania
 Użytkownik może porównać poprawkę, przyjąć ją do edytora i zapisać istniejącą ścieżką tworzącą historię.
 - Rozszerzyć `CustomScraperEditPage.razor` i `.razor.cs` o wybór dostawcy, naprawę trzech skryptów, postęp, anulowanie oraz podgląd różnic i diagnostyki.
 - Wykorzystać aktualne wartości edytorów i odrzucać propozycje po zmianie kontekstu testu.

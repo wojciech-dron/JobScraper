@@ -16,6 +16,7 @@ public sealed class ScriptTestOptions
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan ScenarioTimeout { get; set; } = TimeSpan.FromSeconds(90);
     public TimeSpan ScrollWait { get; set; } = TimeSpan.FromSeconds(2);
+    public TimeSpan RepairTimeout { get; set; } = TimeSpan.FromMinutes(3);
 }
 
 public sealed class CustomScriptTester(
@@ -125,10 +126,14 @@ public sealed class CustomScriptTester(
                 summary["OffersOnPage2"] = nextOffers.Length;
                 summary["NewOffers"] = added.Length;
                 if (added.Length == 0)
+                {
+                    // Stop here: a later page failure must not mask the actual pagination error.
                     quality.Add(scrolling
                         ? "Paginacja przez przewijanie zgłosiła kolejną stronę, ale lista nie zawiera nowych ofert (brak postępu)."
                         : "Przejście na NextPageUrl nie dało nowych ofert (pozorna paginacja).");
-                offer = added.FirstOrDefault() ?? nextOffers[0];
+                    return Finish();
+                }
+                offer = added[0];
             }
         }
 

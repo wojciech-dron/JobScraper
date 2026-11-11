@@ -13,6 +13,7 @@ public static class Setup
         builder.Services.AddSingleton<IPublicAddressResolver, PublicAddressResolver>();
         builder.Services.AddSingleton<IPublicPageTransport, PublicPageTransport>();
         builder.Services.AddScoped<ICustomScriptTester, CustomScriptTester>();
+        builder.Services.AddScoped<IScriptRepairAgent, ScriptRepairAgent>();
         return builder;
     }
 }

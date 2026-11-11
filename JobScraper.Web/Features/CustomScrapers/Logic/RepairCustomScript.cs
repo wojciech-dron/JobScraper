@@ -35,6 +35,7 @@ public class RepairCustomScript
         ICustomScriptTester tester,
         IScriptRepairAgent agent,
         IOptions<AiProvidersConfig> providers,
+        IOptions<ScriptTestOptions> options,
         ILogger<Handler> logger) : IRequestHandler<Command, ErrorOr<Response>>
     {
         public async ValueTask<ErrorOr<Response>> Handle(Command command, CancellationToken ct)
@@ -51,7 +52,7 @@ public class RepairCustomScript
                 return Error.Validation(description: "Wybierz skonfigurowanego dostawcę AI.");
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(3));
+            timeout.CancelAfter(options.Value.RepairTimeout);
             var token = timeout.Token;
             var attempts = new List<RepairAttempt>();
             var original = ScriptValidation.Failure("Nie ukończono testu oryginalnego skryptu.");
@@ -68,6 +69,9 @@ public class RepairCustomScript
                 if (current.PageUnavailable)
                     return Failed("Strona jest niedostępna lub blokuje dostęp. Naprawa nie została uruchomiona.");
 
+                // Diagnostics of the last real test; an invalid AI answer must not replace them.
+                var feedback = current;
+
                 for (var attempt = 1; attempt <= MaxAttempts; attempt++)
                 {
                     token.ThrowIfCancellationRequested();
@@ -77,17 +81,23 @@ public class RepairCustomScript
                     {
                         var answer = await agent.ProposeAsync(new RepairAgentRequest(
                             command.ProviderName, command.Type, command.TestUrl, script,
-                            GetContract(command.Type, command.DetailsRequired), current, snapshot, attempt), token);
+                            GetContract(command.Type, command.DetailsRequired), feedback, snapshot, attempt), token);
                         proposal = ScriptRepairProposal.Parse(answer);
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex)
                     {
                         logger.LogWarning(ex, "Scraper repair proposal failed on attempt {Attempt}", attempt);
-                        current = ScriptValidation.Failure(ex is JsonException or ArgumentException
+                        var invalidAnswer = ex is JsonException or ArgumentException;
+                        current = ScriptValidation.Failure(invalidAnswer
                             ? "Odpowiedź AI nie spełnia kontraktu: " + ex.Message
                             : "Nie udało się uzyskać odpowiedzi dostawcy AI.");
                         attempts.Add(new RepairAttempt(attempt, current));
+                        if (invalidAnswer)
+                            feedback = feedback with
+                            {
+                                Warnings = [..feedback.Warnings, $"Previous answer was rejected: {ex.Message} Respond with the required JSON object only."],
+                            };
                         continue;
                     }
 
@@ -106,6 +116,7 @@ public class RepairCustomScript
                         current = scenario.Validation;
                     }
 
+                    feedback = current;
                     attempts.Add(new RepairAttempt(attempt, current));
                     if (current.IsValid)
                         return new Response(true, proposal, original, current, attempts,
@@ -118,7 +129,8 @@ public class RepairCustomScript
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return Failed("Przekroczono limit czasu naprawy (3 minuty). Bieżący skrypt nie został zmieniony.");
+                current = ScriptValidation.Failure("Przekroczono łączny limit czasu naprawy.");
+                return Failed($"Przekroczono limit czasu naprawy ({options.Value.RepairTimeout.TotalMinutes:0.#} min). Bieżący skrypt nie został zmieniony.");
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
