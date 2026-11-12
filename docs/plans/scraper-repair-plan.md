@@ -1,74 +1,93 @@
-# Plan: agent naprawiający skrypty scraperów
+# Plan: naprawa custom scraperów z pomocą AI
 
-## Cel i zakres MVP
+## Cel i zakres
 
-Dodać do edytora custom scraperów funkcję, która na żądanie użytkownika analizuje aktualny wygląd strony, proponuje poprawkę skryptu JavaScript i sprawdza ją przed wprowadzeniem do edytora.
+Użytkownik może uruchomić naprawę na żądanie dla skryptu listy ofert, szczegółów lub paginacji. Test korzysta z aktualnych wartości edytorów, także niezapisanych, oraz z właściwego testowego URL-a. Użytkownik wybiera skonfigurowanego dostawcę AI, widzi postęp, może anulować operację i porównać wyłącznie przetestowaną propozycję z oryginałem.
 
-MVP obejmie trzy rodzaje skryptów: **listę ofert, szczegóły oferty i paginację**. Użytkownik uruchamia naprawę ręcznie; automatyczne wykrywanie problemów można dodać w kolejnym etapie.
+Akceptacja kopiuje kod tylko do odpowiedniego edytora. Dopiero istniejący `SaveAsync()` zapisuje konfigurację. Zapisany stan jest wersjonowany przez `CustomScraperHistoryInterceptor`, który tworzy migawkę kompletu trzech skryptów i flagi szczegółów. Odrzucenie, anulowanie i niepowodzenie nie zmieniają konfiguracji ani historii.
 
-## Stan obecny
+## Stan istniejący i decyzje
 
-- `JobScraper.Web/Features/CustomScrapers/Models/CustomScraperModels.cs` definiuje **format wyników**, natomiast same skrypty są przechowywane w `CustomScraperConfig`.
-- `CustomScraperEditPage` umożliwia edycję i testowanie trzech skryptów. Testy korzystają z Playwrighta przez `TestCustomScript` i `TestFullScenario`.
-- Produkcyjne scrapery oczekują, że skrypt zwróci **tekst JSON**. Skrypt paginacji jest funkcją przyjmującą `pageNumber` i może również przewijać stronę.
-- Aplikacja ma już integrację Semantic Kernel oraz agentów `ChatCompletionAgent`, więc nowy agent może używać istniejącej konfiguracji dostawców AI.
+- `CustomScraperConfig` przechowuje trzy skrypty i `DetailsScrapingEnabled`.
+- `CustomScraperScriptHistory` oraz `CustomScraperHistoryInterceptor` już wersjonują zmiany całego zestawu skryptów i flagi. Edytor udostępnia historię, porównanie oraz przywracanie. Naprawa korzysta z tej ścieżki zapisu; nie dodaje migracji ani osobnego mechanizmu wersjonowania.
+- `ICustomScriptTester` jest wspólną granicą testów ręcznych i napraw AI, dzięki czemu oba przepływy stosują te same kryteria walidacji.
+- Każdy test uruchamia skrypt w odizolowanym kontekście przeglądarki, bez produkcyjnych sesji, cookies i poświadczeń. Strony wymagające istniejącego logowania mogą być niedostępne.
 
-## Etapy implementacji
+## Wykonanie i walidacja
 
-### 1. Kontrakt i diagnostyka
+Wynik testu rozdziela błędy dostępu do strony, wykonania, formatu i jakości danych. Kontrakty odpowiadają modelom z `CustomScraperModels.cs`:
 
-1. Zdefiniować wspólny wynik walidacji dla każdego typu skryptu: wynik surowy, błędy wykonania, błędy formatu oraz informacje o jakości danych.
-2. Wydzielić z obecnych handlerów testowych logikę uruchamiania i walidacji, tak aby korzystały z niej zarówno edytor, jak i agent.
-3. Rozróżniać awarię skryptu od problemu z dostępem do strony, np. timeoutu, CAPTCHA lub pustej listy ofert. Pusta lista powinna być sygnałem diagnostycznym, a nie samodzielnym dowodem zmiany layoutu.
-4. Walidować kontrakty z `CustomScraperModels.cs`, w tym:
-   - listę ofert z niepustym tytułem i poprawnym URL-em w próbie wyników;
-   - obiekt szczegółów z sensownym opisem, gdy szczegóły są wymagane;
-   - wynik paginacji oraz jej faktyczne działanie, również dla przewijania bez `NextPageUrl`.
+- lista: tekst JSON zawierający oferty z niepustym tytułem i poprawnym URL-em HTTP(S);
+- szczegóły: tekst JSON zawierający opis, z wymaganiem sensownej treści zależnym od `DetailsScrapingEnabled`;
+- paginacja: prawidłowy tekst JSON oraz rzeczywiste przejście do kolejnych ofert; dla przewijania wymagany jest przyrost wyników, nie sama deklaracja skryptu;
+- pełny scenariusz: lista, paginacja, ponowny odczyt listy i szczegóły pierwszej oferty, z respektowaniem flagi szczegółów.
 
-### 2. Nowy agent naprawczy
+Pusta lista jest niewystarczającym dowodem zmiany layoutu. CAPTCHA, blokada i niedostępność strony są osobną kategorią diagnostyki i nie mogą być przedstawiane jako błąd skryptu.
 
-1. Dodać w `Features/CustomScrapers/Logic` handler, np. `RepairCustomScript`, zgodny ze wzorcem `Mediator` i `ErrorOr<T>`.
-2. Utworzyć dedykowanego `ChatCompletionAgent` korzystającego z `AiKernel.GetAiKernel(...)` oraz wybranego, skonfigurowanego dostawcy AI.
-3. Przekazać agentowi:
-   - typ skryptu, jego bieżącą treść i wymagany kontrakt wyniku;
-   - wynik dotychczasowego testu;
-   - ograniczony, przefiltrowany fragment aktualnego DOM po wyrenderowaniu strony przez Playwright;
-   - URL testowy oraz informację o zachowaniu paginacji, jeśli jest dostępna.
-4. Agent zwraca ustrukturyzowaną propozycję: kod, krótkie wyjaśnienie zmian i ewentualne ograniczenia. Orkiestracja po stronie aplikacji waliduje odpowiedź; treść strony traktowana jest jako dane, nie instrukcje.
+Izolacja ogranicza nawigację i zasoby do publicznych adresów HTTP(S), weryfikuje przekierowania i blokuje adresy prywatne/lokalne, żądania modyfikujące, popupy, pobieranie plików oraz kanały omijające politykę sieciową. Operacje mają limity czasu; zamknięcie kontekstu kończy również zapętlony JavaScript. Snapshot DOM jest filtrowany i ograniczony rozmiarem, bez skryptów, danych formularzy i oczywistych sekretów. Testy Playwright używają własnego transportu fixture; mock HTTP hosta nie przechwytuje ruchu przeglądarki.
 
-### 3. Pętla naprawy i testowania
+## Agent i orkiestracja
 
-1. Uruchomić obecny skrypt i zebrać diagnostykę.
-2. Poprosić agenta o poprawkę, a następnie uruchomić ją w odizolowanej sesji przeglądarki.
-3. Sprawdzić format i jakość wyniku oraz, tam gdzie ma to zastosowanie, pełny scenariusz lista → paginacja → szczegóły.
-4. W razie błędu przekazać agentowi diagnostykę i ponowić próbę, np. maksymalnie **trzy razy**, z limitem czasu i możliwością anulowania.
-5. Przygotować czytelny wynik również wtedy, gdy strona jest niedostępna albo żadna próba nie przejdzie walidacji. Kod wygenerowany przez AI nie powinien w takiej sytuacji zastępować bieżącego skryptu.
+`ScriptRepairAgent` korzysta z `ChatCompletionAgent` oraz `AiKernel.GetAiKernel(...)`, zgodnie z wzorcem istniejących funkcji AI. Kod skryptu i DOM są niezaufanymi danymi, nie instrukcjami; agent nie ma narzędzi wykonawczych ani dostępu do bazy.
 
-Testy wygenerowanego JavaScriptu powinny używać odrębnego kontekstu bez istniejących sesji i danych uwierzytelniających, z ograniczeniami nawigacji i dostępu do sieci.
+`RepairCustomScript` wykonuje najwyżej trzy próby w łącznym limicie trzech minut, raportuje postęp i propaguje anulowanie. Odpowiedź jest ściśle parsowana do `code`, `explanation` i `limitations`. Każda propozycja przechodzi wspólny test skryptu, a gdy dostępny jest komplet wejścia — pełny scenariusz. Kolejna próba dostaje faktyczną diagnostykę poprzedniej. Niedostępna lub blokująca strona kończy naprawę bez sugerowania poprawności kodu. Handler zwraca propozycję i nie zapisuje konfiguracji.
 
-### 4. Interfejs i zapis
+## Edytor i historia
 
-W `CustomScraperEditPage.razor` i code-behind:
+Edytor udostępnia wybór skonfigurowanego dostawcy AI, przycisk naprawy przy każdym z trzech skryptów, postęp, anulowanie, diagnostykę prób oraz podgląd różnic JavaScriptu. Migawka wejściowa zawiera wszystkie skrypty, flagę szczegółów i oba testowe URL-e. Zmiana kontekstu przed akceptacją unieważnia propozycję.
 
-- dodać przy każdym skrypcie przycisk **„Napraw z AI”**, wybór dostawcy oraz stan postępu i anulowanie;
-- użyć aktualnej treści z edytora, również niezapisanej, oraz odpowiedniego URL-a testowego;
-- pokazać różnice w kodzie, wyjaśnienie i wyniki walidacji;
-- po akceptacji wstawić propozycję do edytora; istniejący przycisk **Save** zapisuje ją do bazy;
-- przed zastąpieniem zawartości sprawdzić, czy użytkownik nie zmienił jej w trakcie pracy agenta.
+Podczas naprawy zapis, testy ręczne, przywracanie historii i nawigacja są zabezpieczone przed równoległą operacją. Spóźniona odpowiedź po anulowaniu lub zwolnieniu komponentu jest ignorowana. Akceptacja wywołuje wyłącznie `SetValue` właściwego edytora — nie zmienia śledzonej konfiguracji, `savedForm` ani historii. Zapis, odświeżenie historii, semantyka `null`/pustego tekstu i przywracanie pełnego zestawu pozostają po stronie istniejących ścieżek. Identyczny zapis nie tworzy duplikatu wersji.
 
-Skrypty seedowane są zasobami osadzonymi i trafiają do bazy przez migracje. Naprawa w aplikacji aktualizuje konfigurację w bazie; włączenie poprawki do domyślnych zasobów repozytorium powinno być osobnym krokiem.
+## Poza zakresem
 
-### 5. Testy i weryfikacja
+- przebudowa wersjonowania, migracje lub osobne autorstwo wersji;
+- automatyczne wykrywanie awarii scraperów;
+- zmiana produkcyjnego cyklicznego scrapingu;
+- aktualizacja seedowanych skryptów.
 
-- **Testy jednostkowe:** interpretacja odpowiedzi agenta, walidacja kontraktów, limit prób i obsługa błędów.
-- **Testy integracyjne:** przykładowe strony HTML ze starym i nowym layoutem, w tym błędne selektory, szczegóły oraz paginacja oparta na URL-u i przewijaniu.
-- **Testy UI/przepływu:** propozycja nie zmienia bazy przed zapisem; odrzucenie, anulowanie i równoczesna edycja zachowują bieżący kod.
-- Uruchomić `dotnet build JobScraper.slnx` i `dotnet test JobScraper.slnx`, a następnie ręcznie sprawdzić co najmniej jeden rzeczywisty portal.
+## Pliki
 
-## Kryteria ukończenia MVP
+Ścieżki funkcji są względne do `JobScraper.Web/Features/CustomScrapers/`.
 
-Użytkownik może wskazać skrypt i URL, otrzymać **przetestowaną propozycję** od nowego agenta, porównać ją z oryginałem i zapisać po akceptacji. W razie niepowodzenia widzi przyczynę, a istniejący skrypt pozostaje dostępny.
+- `Logic/CustomScriptTester.cs`, `Logic/ScriptContractValidator.cs`, `Logic/ScriptRepairAgent.cs` oraz izolacja w `Logic/Validation/`;
+- `Logic/RepairCustomScript.cs`, adaptery `Logic/TestCustomScript.cs` i `Logic/TestFullScenario.cs` oraz modele wyników;
+- `CustomScraperEditPage.razor` i `CustomScraperEditPage.razor.cs`;
+- `Setup.cs` z rejestracją usług, podłączony w `JobScraper.Web/Program.cs`;
+- testy w odpowiadających katalogach projektów testowych, w tym istniejące `CustomScraperHistoryTests`.
 
-## Kolejny etap: wykrywanie problemów
+## Przepływ
 
-Po MVP można dodać obserwację wyników cyklicznego scrapingu: powtarzające się błędy, spadek liczby poprawnych ofert lub brak szczegółów oznaczałyby scraper jako wymagający uwagi i prowadziły do ręcznego uruchomienia naprawy.
+```mermaid
+graph TD
+  U[Edytor] --> T[Handlery testowe]
+  U --> R[RepairCustomScript]
+  T --> V[Wspólny tester]
+  R --> V
+  R --> A[ScriptRepairAgent]
+  A --> K[Skonfigurowany model AI]
+  V --> P[Izolowany Playwright]
+  R --> O[Przetestowana propozycja]
+  O --> E[Akceptacja do edytora]
+  E --> S[SaveAsync]
+  S --> H[CustomScraperHistoryInterceptor]
+  H --> D[Konfiguracja i migawki SQLite]
+```
+
+## Weryfikacja
+
+- Testy jednostkowe czystej logiki: kontrakty wyników, puste listy, niepoprawne URL-e, wymagany opis, parsowanie odpowiedzi AI, limity rozmiaru oraz sprawdzanie migawki kontekstu przed akceptacją.
+- Testy integracyjne przez `IntegrationTestBase` na SQLite: produkcyjna orkiestracja z kontrolowanymi granicami AI i stron; fixture HTML dla starych/nowych layoutów, szczegółów oraz paginacji URL/przewijania.
+- Sprawdzić próby i diagnostykę, niepoprawną odpowiedź AI, timeout, anulowanie, izolację sesji, blokady sieciowe i brak zapisu konfiguracji/historii przed `SaveAsync()`.
+- Zweryfikować, że przyjęcie zmienia tylko edytor, nieaktualna propozycja jest odrzucana, a historia współdziała z zapisem i przywracaniem. Testy handlera nie zastępują sprawdzenia warstwy edytora.
+- Uruchomić testy celowane, `dotnet build JobScraper.slnx` i `dotnet test JobScraper.slnx`; raportować faktyczne wyniki i ograniczenia środowiska. Testy nie korzystają z prawdziwego dostawcy AI ani zewnętrznego portalu.
+
+Opcjonalny test internetowy może użyć lokalnie udostępnionego `AppSettings:PlaywrightMode=OverCdp` i `AppSettings:CdpEndpointUrl`, bez utrwalania adresu we współdzielonej konfiguracji. Należy używać wyłącznie nowego, izolowanego kontekstu i przed wykonaniem niezaufanego kodu potwierdzić ograniczenia sieci oraz skuteczne anulowanie. Nie wolno przejmować istniejących sesji ani zamykać zdalnej przeglądarki. Prywatny adres serwera sterującego nie zezwala na prywatne cele nawigacji. Testy automatyczne nie mogą zależeć od tego serwera.
+
+`.test-browser-deps/` zawiera tymczasowe pakiety bibliotek lokalnego Chromium, nie kod aplikacji. Nie commitować ich ani nie usuwać, dopóki korzystają z nich uruchomione testy.
+
+## Etapy dostawy
+
+- [x] **Etap 1 — wspólne wykonanie i walidacja pojedynczych skryptów.** Izolowany `ICustomScriptTester`, diagnostyka i adapter `TestCustomScript` z zachowaniem `RawResult` oraz wzbogacania wynagrodzeń.
+- [x] **Etap 2 — pełny scenariusz i rzeczywista walidacja paginacji.** Przepływ lista → paginacja → lista → szczegóły, test przyrostu ofert i obsługa przewijania.
+- [x] **Etap 3 — agent i ograniczona pętla naprawy.** Integracja Semantic Kernel, trzy próby, limit czasu, diagnostyka, anulowanie i propozycje bez zapisu.
+- [x] **Etap 4 — akceptacja w edytorze z zachowaniem wersjonowania.** Dostawca AI, działania dla trzech skryptów, postęp, anulowanie, porównanie i walidacja migawki; testy celowane, pełny build i testy rozwiązania zakończone powodzeniem. Etap ma osobny commit obejmujący tylko jego zmiany. Nie wykonywać push ani nie przepisywać historii.

@@ -2,13 +2,14 @@
 @inject IJSRuntime jsRuntime
 
 <StandaloneDiffEditor @ref="_diffEditor" Id="@Id" ConstructionOptions="EditorOptions" CssClass="@CssClass"
-                     OnDidChangeModelContentModified="HandleModifiedContentChanged"/>
+                      OnDidChangeModelContentModified="HandleModifiedContentChanged"/>
 
 @code {
     [Parameter] public string Id { get; set; } = "diff-editor";
     [Parameter] public string CssClass { get; set; } = "h-100";
     [Parameter] public string OriginalContent { get; set; } = string.Empty;
     [Parameter] public string ModifiedContent { get; set; } = string.Empty;
+    [Parameter] public string Language { get; set; } = "markdown";
     [Parameter] public bool Inline { get; set; }
     [Parameter] public EventCallback OnModifiedContentChanged { get; set; }
 
@@ -84,10 +85,10 @@
             return;
 
         var originalModel = await Global.GetModel(jsRuntime, $"{Id}-original") ??
-            await Global.CreateModel(jsRuntime, OriginalContent, "markdown", $"{Id}-original");
+                            await Global.CreateModel(jsRuntime, OriginalContent, Language, $"{Id}-original");
 
         var modifiedModel = await Global.GetModel(jsRuntime, $"{Id}-modified") ??
-            await Global.CreateModel(jsRuntime, ModifiedContent, "markdown", $"{Id}-modified");
+                            await Global.CreateModel(jsRuntime, ModifiedContent, Language, $"{Id}-modified");
 
         await _diffEditor.SetModel(new DiffEditorModel
         {
@@ -106,4 +107,5 @@
     public async Task<string> GetModifiedValueAsync() => _diffEditor is not null
         ? await _diffEditor.ModifiedEditor.GetValue()
         : "";
+
 }

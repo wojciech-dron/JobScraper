@@ -2,6 +2,7 @@
 @page "/custom-scrapers/edit/{Id:long}"
 @using BlazorBootstrap
 @using BlazorMonaco.Editor
+@using JobScraper.Web.Features.CustomScrapers.Logic
 
 @if (config is null)
 {
@@ -9,209 +10,361 @@
 }
 else
 {
-<AppPageTitle Title="@(IsNew ? "New Custom Scraper" : $"Edit - {config.DataOrigin}")"/>
+    <AppPageTitle Title="@(IsNew ? "New Custom Scraper" : $"Edit - {config.DataOrigin}")"/>
 
-<NavigationLock OnBeforeInternalNavigation="OnBeforeInternalNavigation"/>
+    <NavigationLock OnBeforeInternalNavigation="OnBeforeInternalNavigation"/>
 
-<Toasts class="p-3" Messages="_toasts" Placement="ToastsPlacement.TopRight"/>
+    <Toasts class="p-3" Messages="_toasts" Placement="ToastsPlacement.TopRight"/>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h1>@(IsNew ? "New Custom Scraper" : $"Edit: {config.DataOrigin}")</h1>
-    <a class="btn btn-secondary btn-sm" href="custom-scrapers">Back to list</a>
-</div>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1>@(IsNew ? "New Custom Scraper" : $"Edit: {config.DataOrigin}")</h1>
+        <a class="btn btn-secondary btn-sm" href="custom-scrapers">Back to list</a>
+    </div>
 
-<div class="row mb-3">
-    <div class="col-md-4">
-        <div class="input-group input-group-sm mb-2">
-            <span class="input-group-text small text-muted">Data Origin</span>
-            <input class="form-control" @bind="config.DataOrigin" placeholder="e.g. MyJobBoard"/>
+    <div class="row mb-3">
+        <div class="col-md-4">
+            <div class="input-group input-group-sm mb-2">
+                <span class="input-group-text small text-muted">Data Origin</span>
+                <input class="form-control" @bind="config.DataOrigin" placeholder="e.g. MyJobBoard"/>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="input-group input-group-sm mb-2">
+                <span class="input-group-text small text-muted">Domain</span>
+                <input class="form-control" @bind="config.Domain" placeholder="e.g. myjobboard.com"/>
+            </div>
+        </div>
+        <div class="col-md-4 d-flex align-items-center">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="detailsEnabled"
+                       @bind="config.DetailsScrapingEnabled"/>
+                <label class="form-check-label" for="detailsEnabled">Details Scraping Enabled</label>
+            </div>
         </div>
     </div>
-    <div class="col-md-4">
-        <div class="input-group input-group-sm mb-2">
-            <span class="input-group-text small text-muted">Domain</span>
-            <input class="form-control" @bind="config.Domain" placeholder="e.g. myjobboard.com"/>
-        </div>
-    </div>
-    <div class="col-md-4 d-flex align-items-center">
-        <div class="form-check">
-            <input class="form-check-input" type="checkbox" id="detailsEnabled" @bind="config.DetailsScrapingEnabled"/>
-            <label class="form-check-label" for="detailsEnabled">Details Scraping Enabled</label>
-        </div>
-    </div>
-</div>
 
-<div class="row">
-    <div class="col-md-6 mb-3">
-        <label class="form-label fw-bold">List Scraper Script <span class="text-danger">*</span></label>
-        <StandaloneCodeEditor @ref="listScriptEditor"
-                              Id="list-script-editor"
-                              ConstructionOptions="ListScriptEditorOptions"
-                              CssClass="editor-primary"/>
-        <small class="text-muted d-block mb-1">
-            Must return JSON array of objects: <code>Title, Url, CompanyName, Location, Description, OfferKeywords,
-                SalaryToParse, SalaryMinMonth, SalaryMaxMonth, SalaryCurrency</code>
-        </small>
-    </div>
-
-    <div class="col-md-6">
-        <div class="mb-3 @(!config.DetailsScrapingEnabled ? "opacity-50" : "")">
-            <label class="form-label fw-bold">Details Scraper Script</label>
-            <StandaloneCodeEditor @ref="detailsScriptEditor"
-                                  Id="details-script-editor"
-                                  ConstructionOptions="DetailsScriptEditorOptions"
-                                  CssClass="editor-secondary"/>
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <label class="form-label fw-bold mb-0">List Scraper Script <span class="text-danger">*</span></label>
+                <button class="btn btn-outline-info btn-sm"
+                        @onclick="() => RepairScriptAsync(TestCustomScript.ScriptType.List)"
+                        disabled="@(!CanStartRepair)">Napraw z AI
+                </button>
+            </div>
+            <StandaloneCodeEditor @ref="listScriptEditor"
+                                  Id="list-script-editor"
+                                  ConstructionOptions="ListScriptEditorOptions"
+                                  CssClass="editor-primary"/>
             <small class="text-muted d-block mb-1">
-                Must return JSON object: <code>Description, Keywords</code>
+                Must return JSON array of objects: <code>Title, Url, CompanyName, Location, Description, OfferKeywords,
+                    SalaryToParse, SalaryMinMonth, SalaryMaxMonth, SalaryCurrency</code>
             </small>
         </div>
 
-        <div class="mb-3">
-            <label class="form-label fw-bold">Pagination Script</label>
-            <StandaloneCodeEditor @ref="paginationScriptEditor"
-                                  Id="pagination-script-editor"
-                                  ConstructionOptions="PaginationScriptEditorOptions"
-                                  CssClass="editor-secondary"/>
-            <small class="text-muted d-block mb-1">
-                Called with <code>pageNumber</code> argument. Must return JSON object: <code>HasNextPage,
-                    NextPageUrl (optional)</code>
-            </small>
+        <div class="col-md-6">
+            <div class="mb-3 @(!config.DetailsScrapingEnabled ? "opacity-50" : "")">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <label class="form-label fw-bold mb-0">Details Scraper Script</label>
+                    <button class="btn btn-outline-info btn-sm"
+                            @onclick="() => RepairScriptAsync(TestCustomScript.ScriptType.Details)"
+                            disabled="@(!CanStartRepair)">Napraw z AI
+                    </button>
+                </div>
+                <StandaloneCodeEditor @ref="detailsScriptEditor"
+                                      Id="details-script-editor"
+                                      ConstructionOptions="DetailsScriptEditorOptions"
+                                      CssClass="editor-secondary"/>
+                <small class="text-muted d-block mb-1">
+                    Must return JSON object: <code>Description, Keywords</code>
+                </small>
+            </div>
+
+            <div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <label class="form-label fw-bold mb-0">Pagination Script</label>
+                    <button class="btn btn-outline-info btn-sm"
+                            @onclick="() => RepairScriptAsync(TestCustomScript.ScriptType.Pagination)"
+                            disabled="@(!CanStartRepair)">Napraw z AI
+                    </button>
+                </div>
+                <StandaloneCodeEditor @ref="paginationScriptEditor"
+                                      Id="pagination-script-editor"
+                                      ConstructionOptions="PaginationScriptEditorOptions"
+                                      CssClass="editor-secondary"/>
+                <small class="text-muted d-block mb-1">
+                    Called with <code>pageNumber</code> argument. Must return JSON object: <code>HasNextPage,
+                        NextPageUrl (optional)</code>
+                </small>
+            </div>
         </div>
     </div>
-</div>
 
-<div class="d-flex gap-2 mb-4">
-    <button class="btn btn-primary" @onclick="SaveAsync" disabled="@(isWorking || isTesting)">
-        @if (isWorking)
+    <div class="row mb-3">
+        <div class="col-md-6">
+            <label for="repairProvider" class="form-label">AI provider for repairs</label>
+            <select id="repairProvider" class="form-select form-select-sm" @bind="selectedProviderName"
+                    disabled="@isRepairing">
+                <option value="">Select a configured provider</option>
+                @foreach (var provider in _availableProviders)
+                {
+                    <option value="@provider">@provider</option>
+                }
+            </select>
+            @if (_availableProviders.Length == 0)
+            {
+                <small class="text-warning">No configured AI provider is available.</small>
+            }
+        </div>
+        <div class="col-md-6 d-flex align-items-end">
+            <small class="text-muted">A tested proposal changes only the editor. Save persists it and creates history
+                through the existing save flow.</small>
+        </div>
+    </div>
+
+    <div class="d-flex gap-2 mb-4">
+        <button class="btn btn-primary" @onclick="SaveAsync" disabled="@(isWorking || isTesting || isRepairing)">
+            @if (isWorking)
+            {
+                <span class="spinner-border spinner-border-sm me-1"></span>
+            }
+            Save
+        </button>
+    </div>
+
+    @if (!IsNew)
+    {
+        <section class="mb-4" aria-label="Script history">
+            <h4>Script history</h4>
+            <p class="text-muted">
+                Newest first. History contains the three complete scripts and Details Scraping Enabled only.
+                Comparisons use the active saved state, not unsaved editor contents.
+            </p>
+            @if (history.Count == 0)
+            {
+                <p>No script history yet.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead>
+                        <tr>
+                            <th>Saved at (UTC)</th>
+                            <th>Version ID</th>
+                            <th>Actions</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var entry in history)
+                        {
+                            <tr @key="entry.Id">
+                                <td>@entry.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</td>
+                                <td>@entry.Id</td>
+                                <td>
+                                    <button class="btn btn-outline-secondary btn-sm"
+                                            disabled="@(isWorking || isRepairing)"
+                                            @onclick="() => CompareAsync(entry.Id)">Compare
+                                    </button>
+                                    <button class="btn btn-outline-warning btn-sm"
+                                            disabled="@(isWorking || isTesting || isRepairing)"
+                                            @onclick="() => RestoreAsync(entry.Id)">Restore scripts and flag
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            @if (selectedHistory is not null && activeScripts is not null)
+            {
+                var historical = ScriptState.From(selectedHistory);
+                <h5>Version @selectedHistory.Id compared with active saved state</h5>
+                <p class="@(historical == activeScripts ? "text-success" : "text-warning")">
+                    @(historical == activeScripts ? "Identical scripts and flag." : "Scripts or flag differ.")
+                </p>
+                <table class="table table-sm">
+                    <thead>
+                    <tr>
+                        <th>Flag</th>
+                        <th>History</th>
+                        <th>Active saved state</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr>
+                        <th>Details Scraping Enabled</th>
+                        <td>@historical.DetailsEnabled</td>
+                        <td>@activeScripts.DetailsEnabled</td>
+                    </tr>
+                    </tbody>
+                </table>
+                @foreach (var script in new[] { (Name: "List Scraper Script", Historical: historical.List, Active: activeScripts.List), (Name: "Details Scraper Script", Historical: historical.Details, Active: activeScripts.Details), (Name: "Pagination Script", Historical: historical.Pagination, Active: activeScripts.Pagination), })
+                {
+                    <h6>@script.Name — @(script.Historical == script.Active ? "identical" : "different")</h6>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <strong>History</strong>
+                            <pre
+                                class="bg-dark text-light p-3 rounded script-history-code"><code>@(script.Historical is null ? "(null)" : script.Historical.Length == 0 ? "(empty string)" : script.Historical)</code></pre>
+                        </div>
+                        <div class="col-md-6">
+                            <strong>Active saved state</strong>
+                            <pre
+                                class="bg-dark text-light p-3 rounded script-history-code"><code>@(script.Active is null ? "(null)" : script.Active.Length == 0 ? "(empty string)" : script.Active)</code></pre>
+                        </div>
+                    </div>
+                }
+            }
+        </section>
+    }
+
+    <hr/>
+
+    <h4>Test Scraping</h4>
+
+    <div class="row mb-3">
+        <div class="col-md-6">
+            <div class="input-group input-group-sm">
+                <span class="input-group-text small text-muted">List / Pagination URL</span>
+                <input class="form-control" @bind="config.TestListUrl" placeholder="https://example.com/jobs"/>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="input-group input-group-sm">
+                <span class="input-group-text small text-muted">Details URL</span>
+                <input class="form-control" @bind="config.TestDetailsUrl" placeholder="https://example.com/jobs/123"/>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex gap-2 mb-3">
+        <button class="btn btn-outline-primary btn-sm" @onclick="TestListScriptAsync"
+                disabled="@(isTesting || isWorking || isRepairing)">
+            Test List Script
+        </button>
+        <button class="btn btn-outline-primary btn-sm" @onclick="TestDetailsScriptAsync"
+                disabled="@(isTesting || isWorking || isRepairing || !config.DetailsScrapingEnabled)">
+            Test Details Script
+        </button>
+        <button class="btn btn-outline-primary btn-sm" @onclick="TestPaginationScriptAsync"
+                disabled="@(isTesting || isWorking || isRepairing)">
+            Test Pagination Script
+        </button>
+        <button class="btn btn-outline-success btn-sm" @onclick="TestFullScenarioAsync"
+                disabled="@(isTesting || isWorking || isRepairing)">
+            Test Full Scenario
+        </button>
+        @if (isTesting)
         {
             <span class="spinner-border spinner-border-sm me-1"></span>
         }
-        Save
-    </button>
-</div>
+    </div>
 
-@if (!IsNew)
-{
-    <section class="mb-4" aria-label="Script history">
-        <h4>Script history</h4>
-        <p class="text-muted">
-            Newest first. History contains the three complete scripts and Details Scraping Enabled only.
-            Comparisons use the active saved state, not unsaved editor contents.
-        </p>
-        @if (history.Count == 0)
-        {
-            <p>No script history yet.</p>
-        }
-        else
-        {
-            <div class="table-responsive">
-                <table class="table table-sm align-middle">
-                    <thead>
-                    <tr><th>Saved at (UTC)</th><th>Version ID</th><th>Actions</th></tr>
-                    </thead>
-                    <tbody>
-                    @foreach (var entry in history)
-                    {
-                        <tr @key="entry.Id">
-                            <td>@entry.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</td>
-                            <td>@entry.Id</td>
-                            <td>
-                                <button class="btn btn-outline-secondary btn-sm" disabled="@isWorking"
-                                        @onclick="() => CompareAsync(entry.Id)">Compare</button>
-                                <button class="btn btn-outline-warning btn-sm" disabled="@(isWorking || isTesting)"
-                                        @onclick="() => RestoreAsync(entry.Id)">Restore scripts and flag</button>
-                            </td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
+    @if (!string.IsNullOrEmpty(testResult))
+    {
+        <pre class="bg-dark text-light p-3 rounded"
+             style="max-height: 400px; overflow-y: auto; font-size: 12px;"><code>@testResult</code></pre>
+    }
+
+    @if (isRepairing)
+    {
+        <div class="alert alert-info d-flex align-items-center gap-3" role="status">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>Naprawa w toku: @(repairProgress?.Message ?? "Uruchamianie") (próba @repairProgress?.Attempt / @RepairCustomScript.MaxAttempts)</span>
+            <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="CancelRepairAsync"
+                    disabled="@isCancellingRepair">
+                @(isCancellingRepair ? "Anulowanie…" : "Anuluj")
+            </button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(repairStatusMessage))
+    {
+        <div class="alert @(isRepairStatusError ? "alert-danger" : "alert-secondary")"
+             role="status">@repairStatusMessage</div>
+    }
+
+    @if (repairResponse is not null)
+    {
+        <section class="mb-4" aria-label="AI repair result">
+            <h4>AI repair result — @repairContext?.Type</h4>
+            <p>@repairResponse.Message</p>
+
+            <div class="row">
+                <div class="col-md-6">
+                    <h5>Original script diagnostics</h5>
+                    <pre
+                        class="bg-dark text-light p-3 rounded repair-diagnostics">@FormatValidation(repairResponse.OriginalValidation)</pre>
+                </div>
+                <div class="col-md-6">
+                    <h5>Final validation</h5>
+                    <pre
+                        class="bg-dark text-light p-3 rounded repair-diagnostics">@FormatValidation(repairResponse.FinalValidation)</pre>
+                </div>
             </div>
-        }
-        @if (selectedHistory is not null && activeScripts is not null)
-        {
-            var historical = ScriptState.From(selectedHistory);
-            <h5>Version @selectedHistory.Id compared with active saved state</h5>
-            <p class="@(historical == activeScripts ? "text-success" : "text-warning")">
-                @(historical == activeScripts ? "Identical scripts and flag." : "Scripts or flag differ.")
-            </p>
-            <table class="table table-sm">
-                <thead><tr><th>Flag</th><th>History</th><th>Active saved state</th></tr></thead>
-                <tbody>
-                <tr>
-                    <th>Details Scraping Enabled</th>
-                    <td>@historical.DetailsEnabled</td>
-                    <td>@activeScripts.DetailsEnabled</td>
-                </tr>
-                </tbody>
-            </table>
-            @foreach (var script in new[]
-                      {
-                          (Name: "List Scraper Script", Historical: historical.List, Active: activeScripts.List),
-                          (Name: "Details Scraper Script", Historical: historical.Details, Active: activeScripts.Details),
-                          (Name: "Pagination Script", Historical: historical.Pagination, Active: activeScripts.Pagination),
-                      })
+
+            @if (repairResponse.Attempts.Count > 0)
             {
-                <h6>@script.Name — @(script.Historical == script.Active ? "identical" : "different")</h6>
-                <div class="row">
-                    <div class="col-md-6">
-                        <strong>History</strong>
-                        <pre class="bg-dark text-light p-3 rounded script-history-code"><code>@(script.Historical is null ? "(null)" : script.Historical.Length == 0 ? "(empty string)" : script.Historical)</code></pre>
+                <h5>Attempts</h5>
+                @foreach (var attempt in repairResponse.Attempts)
+                {
+                    <details class="mb-2">
+                        <summary>
+                            Attempt @attempt.Number — @(attempt.Validation.IsValid ? "passed" : "not validated")</summary>
+                        <pre
+                            class="bg-dark text-light p-3 rounded repair-diagnostics">@FormatValidation(attempt.Validation)</pre>
+                    </details>
+                }
+            }
+
+            @if (repairResponse.Proposal is { } proposal && repairContext is not null)
+            {
+                <h5>Code comparison</h5>
+                <p>@proposal.Explanation</p>
+                @if (proposal.Limitations.Count > 0)
+                {
+                    <ul>
+                        @foreach (var limitation in proposal.Limitations)
+                        {
+                            <li>@limitation</li>
+                        }
+                    </ul>
+                }
+
+                <MarkdownDiffEditor @key="repairDiffEditorId"
+                                    Id="@repairDiffEditorId"
+                                    Language="javascript"
+                                    OriginalContent="@repairOriginalScript"
+                                    ModifiedContent="@proposal.Code"
+                                    CssClass="repair-diff-editor"/>
+                @if (proposalIsStale)
+                {
+                    <div class="alert alert-warning mt-2">The scripts, details flag or test URLs changed during repair.
+                        This proposal is no longer eligible for acceptance.
                     </div>
-                    <div class="col-md-6">
-                        <strong>Active saved state</strong>
-                        <pre class="bg-dark text-light p-3 rounded script-history-code"><code>@(script.Active is null ? "(null)" : script.Active.Length == 0 ? "(empty string)" : script.Active)</code></pre>
+                }
+
+                @if (proposalAccepted)
+                {
+                    <div class="alert alert-success mt-2">Proposal copied into the editor only. Use Save to persist it
+                        and create a history version.
                     </div>
+                }
+
+                <div class="d-flex gap-2 mt-2">
+                    <button class="btn btn-success" @onclick="AcceptRepairProposalAsync"
+                            disabled="@(isWorking || isTesting || isRepairing || proposalIsStale || proposalAccepted)">
+                        Use proposal in editor
+                    </button>
+                    <button class="btn btn-outline-secondary" @onclick="RejectRepairProposal" disabled="@isRepairing">
+                        Reject proposal
+                    </button>
                 </div>
             }
-        }
-    </section>
-}
-
-<hr/>
-
-<h4>Test Scraping</h4>
-
-<div class="row mb-3">
-    <div class="col-md-6">
-        <div class="input-group input-group-sm">
-            <span class="input-group-text small text-muted">List / Pagination URL</span>
-            <input class="form-control" @bind="config.TestListUrl" placeholder="https://example.com/jobs"/>
-        </div>
-    </div>
-    <div class="col-md-6">
-        <div class="input-group input-group-sm">
-            <span class="input-group-text small text-muted">Details URL</span>
-            <input class="form-control" @bind="config.TestDetailsUrl" placeholder="https://example.com/jobs/123"/>
-        </div>
-    </div>
-</div>
-
-<div class="d-flex gap-2 mb-3">
-    <button class="btn btn-outline-primary btn-sm" @onclick="TestListScriptAsync" disabled="@(isTesting || isWorking)">
-        Test List Script
-    </button>
-    <button class="btn btn-outline-primary btn-sm" @onclick="TestDetailsScriptAsync"
-            disabled="@(isTesting || isWorking || !config.DetailsScrapingEnabled)">
-        Test Details Script
-    </button>
-    <button class="btn btn-outline-primary btn-sm" @onclick="TestPaginationScriptAsync"
-            disabled="@(isTesting || isWorking)">
-        Test Pagination Script
-    </button>
-    <button class="btn btn-outline-success btn-sm" @onclick="TestFullScenarioAsync" disabled="@(isTesting || isWorking)">
-        Test Full Scenario
-    </button>
-    @if (isTesting)
-    {
-        <span class="spinner-border spinner-border-sm me-1"></span>
+        </section>
     }
-</div>
-
-@if (!string.IsNullOrEmpty(testResult))
-{
-    <pre class="bg-dark text-light p-3 rounded"
-         style="max-height: 400px; overflow-y: auto; font-size: 12px;"><code>@testResult</code></pre>
-}
 }
 
 <style>
@@ -227,5 +380,15 @@ else
         max-height: 400px;
         overflow: auto;
         white-space: pre;
+    }
+
+    .repair-diff-editor {
+        height: 420px;
+    }
+
+    .repair-diagnostics {
+        max-height: 300px;
+        overflow: auto;
+        white-space: pre-wrap;
     }
 </style>
