@@ -86,7 +86,7 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
 
         return new CustomScriptTester(
             Scope.ServiceProvider.GetRequiredService<IDbContextFactory<JobsDbContext>>(),
-            Options.Create(new AppSettings { ContainerizedApp = true, PlaywrightMode = PlaywrightModeEnum.Local }),
+            Scope.ServiceProvider.GetRequiredService<IOptions<AppSettings>>(),
             Options.Create(new ScriptTestOptions
             {
                 Timeout = TimeSpan.FromSeconds(timeoutSeconds),

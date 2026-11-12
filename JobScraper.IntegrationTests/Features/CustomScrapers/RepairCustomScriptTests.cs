@@ -67,7 +67,7 @@ public class RepairCustomScriptTests(BaseTestingFixture fixture, ITestOutputHelp
         });
         var tester = new CustomScriptTester(
             Scope.ServiceProvider.GetRequiredService<IDbContextFactory<JobsDbContext>>(),
-            Options.Create(new AppSettings { ContainerizedApp = true, PlaywrightMode = PlaywrightModeEnum.Local }),
+            Scope.ServiceProvider.GetRequiredService<IOptions<AppSettings>>(),
             options, transport, Scope.ServiceProvider.GetRequiredService<ScriptContractValidator>());
         var providers = new AiProvidersConfig { [Provider] = new ProviderConfig { ApiKey = "test-key", ModelId = "test-model" } };
         return new RepairCustomScript.Handler(tester, agent, Options.Create(providers), options, NullLogger<RepairCustomScript.Handler>.Instance);
