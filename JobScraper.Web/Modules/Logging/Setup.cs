@@ -104,6 +104,7 @@ public static class Setup
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
+                    .AddMeter(JobScraperMetrics.MeterName)
                     .AddOtlpExporter(o =>
                     {
                         o.Protocol = protocol;

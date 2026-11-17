@@ -10,6 +10,7 @@ using JobScraper.Web.Features.JobOffers.Scrape.Logic.NoFluffJobs;
 using JobScraper.Web.Features.JobOffers.Scrape.Logic.Olx;
 using JobScraper.Web.Features.JobOffers.Scrape.Logic.PracujPl;
 using JobScraper.Web.Features.JobOffers.Scrape.Logic.RocketJobs;
+using JobScraper.Web.Modules.Logging;
 using JobScraper.Web.Modules.Persistence;
 using JobScraper.Web.Modules.Services;
 using Mediator;
@@ -37,32 +38,46 @@ public sealed partial class ScrapeHandler(
     [TickerFunction(FunctionName)]
     public async Task ScrapeJobs(TickerFunctionContext<ScrapeRequest> context, CancellationToken cancellationToken)
     {
-        using var activity = new Activity(FunctionName).Start();
+        var startTimestamp = Stopwatch.GetTimestamp();
+        var result = JobScraperMetrics.ScrapeResultFailed;
 
-        dbContext.CurrentUserName = context.Request.Owner;
-        userProvider.UserName = context.Request.Owner;
+        try
+        {
+            using var activity = new Activity(FunctionName).Start();
 
-        using var userNameScope = LogContext.PushProperty("UserName", userProvider.UserName);
+            dbContext.CurrentUserName = context.Request.Owner;
+            userProvider.UserName = context.Request.Owner;
 
-        var config = await dbContext.ScraperConfigs.FirstOrDefaultAsync(cancellationToken);
-        if (config is null)
-            return;
+            using var userNameScope = LogContext.PushProperty("UserName", userProvider.UserName);
 
-        LogScrapingInProgress(context.Request.Owner);
+            var config = await dbContext.ScraperConfigs.FirstOrDefaultAsync(cancellationToken);
+            if (config is null)
+            {
+                result = JobScraperMetrics.ScrapeResultSkipped;
+                return;
+            }
 
-        var newOffersCount = await ScrapeLists(config.Sources, cancellationToken);
-        if (newOffersCount == -1)
-            throw new ApplicationException("Scrape semaphore is locked");
+            LogScrapingInProgress(context.Request.Owner);
 
-        LogScrapedNewOffersFromLists(newOffersCount);
+            var newOffersCount = await ScrapeLists(config.Sources, cancellationToken);
+            if (newOffersCount == -1)
+                throw new ApplicationException("Scrape semaphore is locked");
 
-        var detailUrls = await ScrapeDetails(config.Sources, cancellationToken);
-        if (detailUrls is null)
-            throw new ApplicationException("Scrape semaphore is locked");
+            LogScrapedNewOffersFromLists(newOffersCount);
 
-        logger.LogInformation("Scraping completed successfully");
+            var detailUrls = await ScrapeDetails(config.Sources, cancellationToken);
+            if (detailUrls is null)
+                throw new ApplicationException("Scrape semaphore is locked");
 
-        await ScheduleAiSummary();
+            logger.LogInformation("Scraping completed successfully");
+
+            await ScheduleAiSummary();
+            result = JobScraperMetrics.ScrapeResultCompleted;
+        }
+        finally
+        {
+            JobScraperMetrics.RecordScrapeRun(result, Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds);
+        }
     }
 
     public async Task<int> ScrapeLists(IEnumerable<SourceConfig> sources,

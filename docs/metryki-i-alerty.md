@@ -52,7 +52,7 @@ Nazwy poniżej są katalogiem możliwości, a nie zakresem pierwszej zmiany. Mo�
 | Obszar i miejsce w kodzie | Proponowane metryki | Przydatne wymiary o niskiej cardinality |
 |---|---|---|
 | **HTTP aplikacji** — już zbierane w [Modules/Logging/Setup.cs](../JobScraper.Web/Modules/Logging/Setup.cs) | Liczba i czas żądań, statusy HTTP, ruch wychodzący HTTP | metoda HTTP, route template, status code; dla klienta: metoda, host/provider z kontrolowanej listy, wynik |
-| **Przebieg scrapowania** — wejście/wyjście `ScrapeJobs`, `ScrapeLists`, `ScrapeDetails` w [ScrapeHandler.cs](../JobScraper.Web/Features/JobOffers/Scrape/ScrapeHandler.cs) | `jobscraper.scrape.runs` (Counter), `jobscraper.scrape.duration` (Histogram), `jobscraper.scrape.semaphore.wait` (Histogram), `jobscraper.scrape.semaphore.timeouts` (Counter) | faza `list/details`, wynik `success/partial/failure/skipped`, rodzaj źródła z zamkniętej listy, np. `indeed/jjit/nfj/pracuj/rocket/olx/custom` |
+| **Przebieg scrapowania** — wejście/wyjście `ScrapeJobs`, `ScrapeLists`, `ScrapeDetails` w [ScrapeHandler.cs](../JobScraper.Web/Features/JobOffers/Scrape/ScrapeHandler.cs) | `jobscraper.scrape.runs` (Counter), `jobscraper.scrape.duration` (Histogram), `jobscraper.scrape.semaphore.wait` (Histogram), `jobscraper.scrape.semaphore.timeouts` (Counter) | faza `list/details`, wynik `completed/failed/skipped` dla całego `ScrapeJobs` oraz `success/partial/failure` dla przyszłych pomiarów faz, rodzaj źródła z zamkniętej listy, np. `indeed/jjit/nfj/pracuj/rocket/olx/custom` |
 | **Pobieranie list i szczegółów** — [ListScraperBaseHandler.cs](../JobScraper.Web/Features/JobOffers/Scrape/Logic/Common/ListScraperBaseHandler.cs), [DetailsScraperBaseHandler.cs](../JobScraper.Web/Features/JobOffers/Scrape/Logic/Common/DetailsScraperBaseHandler.cs) | `jobscraper.scrape.items` (Counter: znalezione, nowe, zaktualizowane, pominięte), `jobscraper.scrape.item.duration` (Histogram), `jobscraper.scrape.failures` (Counter) | faza, rodzaj źródła, wynik; status błędu jako niewielka kategoria, np. `timeout/browser/network/parse/other` |
 | **Zadania TickerQ** — wejścia/wyjścia `ScrapeJobs` i `AiSummaryJobs`, obsługa wyjątków w [JobsExceptionHandler.cs](../JobScraper.Web/Modules/Jobs/JobsExceptionHandler.cs) | `jobscraper.background_job.executions` (Counter), `jobscraper.background_job.duration` (Histogram), `jobscraper.background_job.retries` (Counter), `jobscraper.background_job.schedule_lag` (Histogram: start minus planowany termin) | nazwa zadania z zamkniętej listy (`scrape`, `ai_summary`), wynik, rodzaj uruchomienia (`scheduled/manual`) |
 | **Kolejka AI i podsumowania** — [AiSummaryJob.cs](../JobScraper.Web/Features/AiSummary/Logic/AiSummaryJob.cs) oraz handler `SummarizeOfferContent` | `jobscraper.ai.offers.processed` (Counter), `jobscraper.ai.offer.duration` (Histogram), `jobscraper.ai.queue.pending` (ObservableGauge), `jobscraper.ai.queue.oldest_age` (ObservableGauge, po dodaniu trwałego czasu oznaczenia) | wynik `generated/error/skipped`, etap `template/summary/cv_adjustment`, provider/model tylko jeśli jest to ograniczona i stabilna lista |
@@ -77,13 +77,13 @@ Nazwy poniżej są katalogiem możliwości, a nie zakresem pierwszej zmiany. Mo�
 
 ### Minimalny zakres pierwszego wdrożenia
 
-Pierwszy etap powinien objąć tylko wynik i czas scrapowania. Wymaga to zmian w trzech plikach:
+Pierwszy etap został zrealizowany: dodano licznik `jobscraper.scrape.runs` i histogram `jobscraper.scrape.duration` z wymiarem `result=completed/failed/skipped`. Wynik `failed` oznacza wyjątek opuszczający `ScrapeJobs`, a `skipped` — brak konfiguracji scrapera. `completed` oznacza zakończenie całego handlera bez wyjątku; istniejące wyjątki przechwycone wewnątrz etapów scrapowania nadal mogą oznaczać częściowy problem widoczny w logach, ale nie zmieniają tej etykiety. Dokładniejszy wynik per faza pozostaje kolejnym krokiem, jeśli będzie wymagał dodatkowej instrumentacji. Zmiany kodu ograniczono do trzech plików:
 
-1. dodać jeden plik ze współdzielonym `Meter` i instrumentami scrapowania;
-2. zarejestrować ten `Meter` w istniejącym [Modules/Logging/Setup.cs](../JobScraper.Web/Modules/Logging/Setup.cs);
-3. dodać pomiary w istniejącym [Features/JobOffers/Scrape/ScrapeHandler.cs](../JobScraper.Web/Features/JobOffers/Scrape/ScrapeHandler.cs), wykorzystując aktualne granice operacji i dostępne już wyniki.
+1. w [Modules/Logging/JobScraperMetrics.cs](../JobScraper.Web/Modules/Logging/JobScraperMetrics.cs) utworzono współdzielony `Meter` i instrumenty scrapowania;
+2. zarejestrowano ten `Meter` w istniejącym [Modules/Logging/Setup.cs](../JobScraper.Web/Modules/Logging/Setup.cs);
+3. dodano pomiary w istniejącym [Features/JobOffers/Scrape/ScrapeHandler.cs](../JobScraper.Web/Features/JobOffers/Scrape/ScrapeHandler.cs), wykorzystując aktualne granice operacji i dostępne już wyniki.
 
-Nie przebudowywać scraperów ani przepływu scrapowania, nie zmieniać kontraktów handlerów i nie dodawać osobnych warstw pośredniczących. Na tym etapie pominąć metryki wymagające zmian modelu lub migracji, np. wiek kolejki AI. Instrumentację AI dodać później jako osobny, mały krok: rozszerzyć współdzielony plik z metrykami i istniejący `AiSummaryJob.cs`. Pozostałe wiersze tabeli są dalszym backlogiem, a nie warunkiem wdrożenia podstawowych metryk.
+Pierwszy etap nie przebudował scraperów ani przepływu scrapowania, nie zmienił kontraktów handlerów i nie dodał osobnych warstw pośredniczących. W kolejnych etapach nadal pomijać metryki wymagające zmian modelu lub migracji, np. wiek kolejki AI, chyba że uzasadni je osobne zadanie. Instrumentację AI dodać jako następny, mały krok: rozszerzyć współdzielony plik z metrykami i istniejący `AiSummaryJob.cs`. Pozostałe wiersze tabeli są dalszym backlogiem, a nie warunkiem wdrożenia podstawowych metryk.
 
 ## Propozycje alertów
 
@@ -108,7 +108,7 @@ Wartości w tabeli są punktami startowymi do kalibracji na podstawie ruchu i ha
 
 ## Zalecana kolejność wdrożenia
 
-1. **Scraping — minimalny pionowy wycinek:** dodać wspólny `Meter`, podłączyć go w istniejącym setupie OpenTelemetry i mierzyć wynik oraz czas w istniejącym `ScrapeHandler`. Zachować obecny przebieg logiki i ograniczyć zmianę do trzech plików.
+1. **Zrealizowane — scraping, minimalny pionowy wycinek:** dodano wspólny `Meter`, podłączono go w istniejącym setupie OpenTelemetry i dodano pomiar wyniku oraz czasu w istniejącym `ScrapeHandler`. Zachowano dotychczasowy przebieg logiki; zmiany kodu objęły trzy pliki.
 2. **AI:** w osobnym kroku rozszerzyć wspólny plik metryk i dodać pomiary bezpośrednio w istniejącym `AiSummaryJob`; nie wprowadzać behavioru Mediatora ani dekoratorów serwisów.
 3. **Podstawowe alertowanie:** wskazać działający kolektor OTLP i skonfigurować alerty na już dostępnych metrykach HTTP/runtime oraz na metrykach scrapowania. Health checki dodać osobno, jeśli są potrzebne dla monitoringu wdrożenia.
 4. **Dalszy backlog:** stopniowo rozważyć metryki kolejki AI, TickerQ, SQLite, Playwright/CDP, PDF, storage i obwodów Blazora. Wprowadzać je tylko wtedy, gdy wartość operacyjna uzasadnia dodatkowe zmiany; wymagania dotyczące modelu danych lub migracji traktować jako osobne zadania.
