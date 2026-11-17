@@ -2,6 +2,7 @@
 using JobScraper.Web.Common.Entities;
 using JobScraper.Web.Features.Cv.Logic;
 using JobScraper.Web.Features.JobOffers.Scrape;
+using JobScraper.Web.Modules.Logging;
 using JobScraper.Web.Modules.Persistence;
 using JobScraper.Web.Modules.Services;
 using Mediator;
@@ -61,6 +62,7 @@ public sealed partial class AiSummaryJob(
 
     private async Task ProcessUserOffer(AiSummaryConfig config, UserOffer offer, CancellationToken cancellationToken)
     {
+        var startTimestamp = Stopwatch.GetTimestamp();
         using var offerUrlScope = LogContext.PushProperty("OfferUrl", offer.OfferUrl);
         LogSummaryOfferStart(logger, offer.OfferUrl);
 
@@ -70,25 +72,19 @@ public sealed partial class AiSummaryJob(
 
             await SummarizeUserOffer(config, offer, cvTemplate, cancellationToken);
 
-            if (!config.CvGenerationEnabled)
-                return;
-
-            if (offer.AiSummaryStatus != AiSummaryStatus.Generated)
-                return;
-
-            if (offer.Cv is not null)
-                return;
-
-            await CreateDedicatedCvForOffer(config, offer, cvTemplate, cancellationToken);
+            if (config.CvGenerationEnabled
+                && offer is { AiSummaryStatus: AiSummaryStatus.Generated, Cv: null })
+            {
+                await CreateDedicatedCvForOffer(config, offer, cvTemplate, cancellationToken);
+            }
         }
         catch (Exception)
         {
             offer.AiSummaryStatus = AiSummaryStatus.Error;
         }
-        finally
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        JobScraperMetrics.RecordAiOffer(offer.AiSummaryStatus, Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds);
     }
 
     private async Task<CvEntity> SelectCvTemplate(
@@ -98,12 +94,12 @@ public sealed partial class AiSummaryJob(
     {
         var request = new SelectCvTemplateForOffer.Request(
             OfferContent: offer.Details.Description ?? "",
-            AiModel: config.SmartAiModel            ?? config.DefaultAiModel);
+            AiModel: config.SmartAiModel ?? config.DefaultAiModel);
 
         var result = await mediator.Send(request, cancellationToken);
 
         var template = await dbContext.Cvs.FirstOrDefaultAsync(t => t.Id == result.CvId, cancellationToken)
-         ?? config.DefaultCv;
+                       ?? config.DefaultCv;
 
         ArgumentNullException.ThrowIfNull(template);
 
@@ -120,7 +116,7 @@ public sealed partial class AiSummaryJob(
         var request = new SummarizeOfferContent.Request(
             cvTemplate.MarkdownContent,
             userOffer.Details.Description ?? "",
-            config.UserRequirements       ?? "",
+            config.UserRequirements ?? "",
             config.DefaultAiModel
         );
 
