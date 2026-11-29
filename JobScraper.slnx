@@ -10,6 +10,7 @@
         <File Path="CZYTAJ-TO.md" />
         <File Path="Directory.Build.props" />
         <File Path="README.md" />
+        <Project Path="Data/Data.csproj" />
         <Project Path="docs/docs.csproj">
             <Build Project="false" />
         </Project>
