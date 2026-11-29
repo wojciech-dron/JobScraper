@@ -1,0 +1,10 @@
+<Project DefaultTargets="Build">
+  <!-- Placeholder for browsing files in the IDE without generating build artifacts. -->
+  <ItemGroup>
+    <None Include="**/*" Exclude="bin/**;obj/**" />
+  </ItemGroup>
+
+  <Target Name="Restore" />
+  <Target Name="Build" />
+  <Target Name="Clean" />
+</Project>

@@ -267,7 +267,10 @@ __pycache__/
 /JobScraper.Web/Data/
 /JobScraper.Common/scraperSettings.Development.json
 /JobScraper.Web/appsettings.Development.json
-/Data/
+/Data/*
+!/Data/checkpoint-db.sh
+!/Data/*.csproj
+!/Data/info.md
 .roo/
 /JobScraper.Tests/Features/Cv/PdfGeneration/CV_output.pdf
 /.claude/
