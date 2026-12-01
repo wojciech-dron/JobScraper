@@ -78,6 +78,7 @@ public sealed class PublicPageTransport(IPublicAddressResolver resolver) : IPubl
                 throw new PageAccessException("Przekierowanie do niedozwolonego adresu.");
             headers["Location"] = target.AbsoluteUri;
         }
+
         return new((int)response.StatusCode, headers, body.ToArray());
     }
 }

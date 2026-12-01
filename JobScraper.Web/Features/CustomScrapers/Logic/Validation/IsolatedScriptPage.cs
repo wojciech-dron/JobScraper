@@ -5,6 +5,7 @@ namespace JobScraper.Web.Features.CustomScrapers.Logic.Validation;
 
 internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transport, CancellationToken ct, int maxRequests = 100)
 {
+    private const int MaxRedirects = 10;
     private const string Policy = "default-src http: https:; script-src http: https: 'unsafe-inline' 'unsafe-eval'; " +
         "style-src http: https: 'unsafe-inline'; connect-src http: https:; worker-src 'none'; frame-src 'none'; " +
         "object-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin";
@@ -23,7 +24,8 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
         page.Download += (_, download) => { _errors.Enqueue("Pobieranie plików jest zabronione."); _ = download.CancelAsync(); };
         page.FrameNavigated += (_, frame) =>
         {
-            if (!PublicNetworkPolicy.TryGetUri(frame.Url, out var navigationTarget))
+            if (frame == page.MainFrame && !frame.Url.StartsWith("chrome-error://", StringComparison.OrdinalIgnoreCase) &&
+                !IsPublicNavigation(frame.Url))
                 _errors.Enqueue("Nawigacja do adresu innego niż publiczny HTTP(S) jest zabroniona.");
         };
         await page.Context.RouteWebSocketAsync("**/*", async socket =>
@@ -45,18 +47,24 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
 
     private async Task HandleRouteAsync(IRoute route)
     {
+        var request = route.Request;
+        var isMainFrameNavigation = request.IsNavigationRequest && request.Frame == page.MainFrame;
         try
         {
             ct.ThrowIfCancellationRequested();
-            var request = route.Request;
             if (Interlocked.Increment(ref requestCount) > maxRequests)
                 throw new PageAccessException($"Przekroczono limit {maxRequests} żądań w teście.");
+            if (request.IsNavigationRequest && request.Frame != page.MainFrame)
+            {
+                await route.AbortAsync();
+                return;
+            }
             if (request.Method != "GET" || !PublicNetworkPolicy.TryGetUri(request.Url, out var uri))
                 throw new PageAccessException("Zablokowano żądanie: dozwolony jest tylko GET do publicznego URL HTTP(S).");
-            if (request.ResourceType is "websocket" or "manifest" || request.IsNavigationRequest && request.Frame != page.MainFrame)
+            if (request.ResourceType is "websocket" or "manifest")
                 throw new PageAccessException("Dodatkowe ramki i kanały komunikacji są zabronione.");
 
-            var response = await transport.GetAsync(uri, ct);
+            var response = await GetResponseAsync(uri);
             if (response.Body.Length > PublicPageTransport.MaxResponseBytes ||
                 Interlocked.Add(ref responseBytes, response.Body.Length) > maxRequests * 80_000L)
                 throw new PageAccessException("Przekroczono limit rozmiaru zasobów testu.");
@@ -73,12 +81,31 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
         }
         catch (Exception ex)
         {
-            if (!ct.IsCancellationRequested)
-                _errors.Enqueue(ex is PageAccessException ? ex.Message : "Nie udało się pobrać zasobu w izolowanym teście.");
+            if (!ct.IsCancellationRequested && (isMainFrameNavigation || ex is PageAccessException))
+                _errors.Enqueue(ex is PageAccessException
+                    ? ex.Message
+                    : $"Nie udało się pobrać zasobu w izolowanym teście ({ex.GetType().Name}): {Detail(ex)}");
             try { await route.AbortAsync(); }
             catch (PlaywrightException) { }
         }
     }
+
+    private async Task<PublicPageResponse> GetResponseAsync(Uri uri)
+    {
+        for (var redirectCount = 0;; redirectCount++)
+        {
+            var response = await transport.GetAsync(uri, ct);
+            if (!IsRedirect(response.Status) || !response.Headers.TryGetValue("Location", out var location))
+                return response;
+            if (redirectCount >= MaxRedirects)
+                throw new PageAccessException($"Przekroczono limit {MaxRedirects} przekierowań.");
+            if (!Uri.TryCreate(uri, location, out var target) ||
+                !PublicNetworkPolicy.TryGetUri(target.AbsoluteUri, out uri))
+                throw new PageAccessException("Przekierowanie do niedozwolonego adresu.");
+        }
+    }
+
+    private static bool IsRedirect(int status) => status is >= 300 and <= 303 or 307 or 308;
 
     public async Task NavigateAsync(string url)
     {
@@ -98,9 +125,18 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
             if (accessBlocked)
                 throw new PageAccessException("Strona wymaga CAPTCHA lub blokuje automatyczny dostęp.");
         }
-        catch (PlaywrightException)
+        catch (PlaywrightException ex)
         {
-            throw new PageAccessException("Nie udało się otworzyć strony w izolowanej sesji (sieć, przekierowanie lub blokada dostępu).");
+            throw new PageAccessException(
+                $"Nie udało się otworzyć strony w izolowanej sesji (sieć, przekierowanie lub blokada dostępu): {Detail(ex)}");
         }
     }
+
+    private static string Detail(Exception ex)
+    {
+        var detail = DomSnapshotSanitizer.Sanitize(ex.Message);
+        return detail[..Math.Min(detail.Length, 1200)];
+    }
+
+    private static bool IsPublicNavigation(string url) => PublicNetworkPolicy.TryGetUri(url, out _);
 }

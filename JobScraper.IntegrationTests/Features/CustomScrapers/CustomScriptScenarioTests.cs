@@ -62,12 +62,14 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
         ["/scroll/more"] = Offers(3, 4),
         ["/scroll-fake"] = $"<title>Jobs</title><div id=\"list\">{Offers(1, 2)}</div>",
         ["/new-layout"] = "<title>Jobs</title><section class=\"job-card\"><h2><a href=\"/job/1\">Developer 1</a></h2></section>",
+        ["/with-frame"] = $"<title>Jobs</title><iframe src=\"https://tracker.example/frame\"></iframe><div id=\"list\">{Offers(1, 2)}</div>",
+        ["/with-failed-resource"] = $"<title>Jobs</title><script src=\"https://tracker.example/analytics.js\"></script><div id=\"list\">{Offers(1, 2)}</div>",
         ["/job/1"] = "<title>Job</title><div class=\"description\">Building and maintaining backend services in C# and .NET.</div>",
         ["/job/3"] = "<title>Job</title><div class=\"description\">Developing Blazor applications with a focused product team.</div>",
     };
 
     // Not async: IHttpContextAccessor uses AsyncLocal, so the user must be set in the caller's execution context.
-    private Task<CustomScriptTester> CreateTesterAsync(FixtureTransport transport, double timeoutSeconds = 20)
+    private Task<CustomScriptTester> CreateTesterAsync(IPublicPageTransport transport, double timeoutSeconds = 20)
     {
         Scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = new DefaultHttpContext
         {
@@ -76,7 +78,7 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
         return CreateAsync(transport, timeoutSeconds);
     }
 
-    private async Task<CustomScriptTester> CreateAsync(FixtureTransport transport, double timeoutSeconds)
+    private async Task<CustomScriptTester> CreateAsync(IPublicPageTransport transport, double timeoutSeconds)
     {
         if (!await DbContext.ScraperConfigs.AnyAsync(CancellationToken))
         {
@@ -180,6 +182,58 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
         result.DomSnapshot.ShouldContain("job-card");
     }
 
+    [Fact]
+    public async Task Redirect_ShouldBeFollowedByValidatedTransport()
+    {
+        var transport = new RedirectTransport(new FixtureTransport());
+        var tester = await CreateTesterAsync(transport);
+
+        var result = await tester.TestAsync(new ScriptTestRequest(
+            "https://example.com/redirect", ListScript, TestCustomScript.ScriptType.List, DetailsRequired: false), CancellationToken);
+
+        result.Validation.IsValid.ShouldBeTrue(Describe(result.Validation));
+        transport.Requests.ShouldBe(["https://example.com/redirect", "https://example.com/jobs?page=1"]);
+    }
+
+    [Fact]
+    public async Task BlockedThirdPartyFrame_ShouldNotMakeMainPageUnavailable()
+    {
+        var transport = new FixtureTransport();
+        var tester = await CreateTesterAsync(transport);
+
+        var result = await tester.TestScenarioAsync(Scenario("/with-frame"), CancellationToken);
+
+        result.Validation.IsValid.ShouldBeTrue(Describe(result.Validation));
+        result.Validation.PageUnavailable.ShouldBeFalse();
+        transport.Requests.ShouldBe(["https://example.com/with-frame", "https://example.com/job/1"]);
+    }
+
+    [Fact]
+    public async Task FailedOptionalSubresource_ShouldNotMakeMainPageUnavailable()
+    {
+        var transport = new FixtureTransport();
+        var tester = await CreateTesterAsync(new FailingSubresourceTransport(transport));
+
+        var result = await tester.TestScenarioAsync(Scenario("/with-failed-resource"), CancellationToken);
+
+        result.Validation.IsValid.ShouldBeTrue(Describe(result.Validation));
+        result.Validation.PageUnavailable.ShouldBeFalse();
+        transport.Requests.ShouldBe(["https://example.com/with-failed-resource", "https://example.com/job/1"]);
+    }
+
+    [Fact]
+    public async Task FailedResourceRequest_ShouldIncludeSanitizedCause()
+    {
+        var tester = await CreateTesterAsync(new FailingTransport());
+
+        var result = await tester.TestScenarioAsync(Scenario("/jobs?page=1"), CancellationToken);
+
+        result.Validation.PageUnavailable.ShouldBeTrue();
+        result.Validation.PageAccessErrors.ShouldContain(x =>
+            x.Contains("HttpRequestException") && x.Contains("Connection refused"));
+        result.Validation.PageAccessErrors.ShouldNotContain("Nawigacja do adresu innego niż publiczny HTTP(S) jest zabroniona.");
+    }
+
     [Theory]
     [InlineData("() => JSON.stringify({ Description: 'short', Keywords: [] })", "Szczegóły")]
     [InlineData("", "brak skryptu szczegółów")]
@@ -254,5 +308,32 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
                 new Dictionary<string, string> { ["Content-Type"] = "text/html; charset=utf-8" },
                 Encoding.UTF8.GetBytes(html ?? "<title>Not found</title>")));
         }
+    }
+
+    private sealed class RedirectTransport(IPublicPageTransport inner) : IPublicPageTransport
+    {
+        public ConcurrentQueue<string> Requests { get; } = new();
+
+        public Task<PublicPageResponse> GetAsync(Uri uri, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Requests.Enqueue(uri.AbsoluteUri);
+            return uri.AbsolutePath == "/redirect"
+                ? Task.FromResult(new PublicPageResponse(308, new Dictionary<string, string> { ["Location"] = "/jobs?page=1" }, []))
+                : inner.GetAsync(uri, ct);
+        }
+    }
+
+    private sealed class FailingTransport : IPublicPageTransport
+    {
+        public Task<PublicPageResponse> GetAsync(Uri uri, CancellationToken ct)
+            => Task.FromException<PublicPageResponse>(new HttpRequestException("Connection refused"));
+    }
+
+    private sealed class FailingSubresourceTransport(IPublicPageTransport inner) : IPublicPageTransport
+    {
+        public Task<PublicPageResponse> GetAsync(Uri uri, CancellationToken ct) => uri.Host == "tracker.example"
+            ? Task.FromException<PublicPageResponse>(new HttpRequestException("Tracker DNS failure"))
+            : inner.GetAsync(uri, ct);
     }
 }
