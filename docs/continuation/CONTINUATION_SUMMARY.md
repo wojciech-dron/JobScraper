@@ -36,9 +36,23 @@ Dokładny wynik UI zapisano osobno w `CONTINUATION_TEST_CAPTURE.md`.
 - Analiza Rider zmienionych plików: bez błędów; `git diff --check`: czysto.
 - Wcześniejszy historyczny test dostawcy `MAIN` zwrócił `401 invalid_api_key`; najnowszy wynik z `Attempt 1` wskazuje, że w aktualnym teście dostawca odpowiedział. Nie zakładać, że cała naprawa jest już poprawna — propozycja nie przeszła walidacji.
 
+## Filtrowanie ruchu — wdrożone 2026-12-02
+
+- Zwykła przeglądarka zarejestrowała **189 wpisów zasobów** dla listy: m.in. 81 skryptów, 49 inicjowanych przez `link`, 21 `fetch`, 19 obrazów i 6 `beacon`. Beacony obejmowały hosty `analytics.tiktok.com`, `analytics-ipv6.tiktokw.us` i `stats.g.doubleclick.net`; nie są potrzebne do DOM ofert.
+- Kontrola strony na żywo po załadowaniu: tytuł wskazał 108 ofert; po usunięciu z DOM arkuszy stylów i obrazów liczba linków ofert pozostała 86. To kontrola post-renderu w zwykłej przeglądarce, nie pełny test izolowanego transportu ani walidacja skryptu AI.
+- `IsolatedScriptPage` pomija przed licznikiem obrazy, media, fonty, arkusze stylów, manifesty, ping/beacon i rozpoznane zasoby analityczne. Nawigacje do ramek również nie zużywają limitu. Pominiecie oznacza lokalne przerwanie trasy — te zasoby nie są pobierane przez transport.
+- Nawigacje główne i pozostałe żądania nadal przechodzą przez `PublicNetworkPolicy`, transport z walidacją DNS/adresów i dotychczasowe limity. Nie-GET nadal jest zgłaszany jako błąd, z wyjątkiem typu `ping` używanego przez beacon; test sprawdza również, że POST do `/collect` nadal jest blokowany. Diagnostyka nie ujawnia query string ani body.
+- Test scenariuszowy ładuje po 110 obrazów i arkuszy stylów na każdej z dwóch stron; potwierdza listę, paginację i szczegóły, a transport obsługuje wyłącznie trzy nawigacje potrzebne do scenariusza.
+- Testy integracyjne `JobScraper.IntegrationTests.Features.CustomScrapers`: **53 zaliczone**. `git diff --check`: czysto. Budowanie projektów testowych zakończyło się sukcesem; pojawiły się wcześniejsze ostrzeżenia w innych miejscach rozwiązania.
+- Nie uruchamiano ponownie AI Repair na żywym JustJoinIt. Nie zaakceptowano ani nie zapisano propozycji i nie zmieniano rekordu ani seedowego skryptu.
+
+## Walidacja na żywym JustJoinIt — nadal potrzebna
+
+- Testy deterministyczne potwierdzają poprawę filtrowania oraz scenariusz lista → paginacja → szczegóły na fixture. Nie potwierdzają jeszcze działania aktualnego DOM-u JustJoinIt ani zgodności propozycji modelu z zapisanym skryptem.
+- Nie należy obniżać zabezpieczeń GET/SSRF ani zwiększać limitu. Propozycję AI można zaakceptować/zapisać dopiero po pozytywnej walidacji w aplikacji i zgodzie użytkownika.
+
 ## Następne kroki
 
-1. Zbadać, które żądanie inne niż GET jest blokowane i dlaczego test przekracza 100 żądań. W logach diagnostycznych nie zapisywać kluczy ani parametrów query; rejestrować metodę, host, typ zasobu i ograniczoną ścieżkę.
-2. Nie luzować polityki GET/limitów bez sprawdzenia celu, domeny, rozmiaru i wpływu na izolację. Rozważyć ograniczenie nieistotnych zasobów strony, jeśli skrypt listy potrzebuje tylko renderowanego DOM.
-3. Ponownie uruchomić **Napraw z AI** dla `JustJoinIt`; wymagać walidacji listy oraz scenariusza lista → paginacja → szczegóły przed akceptacją.
-4. Nie akceptować ani nie zapisywać bieżącej propozycji i nie zmieniać ręcznie `CustomScraperConfigs` ani seedowego skryptu.
+1. W aplikacji ponownie uruchomić **Napraw z AI** dla `JustJoinIt` i sprawdzić walidację listy oraz scenariusz lista → paginacja → szczegóły.
+2. Jeśli walidacja nadal zgłosi blokadę, użyć bezpiecznej diagnostyki (`method`, `resource`, host, ograniczona ścieżka) i nie zapisywać query stringów ani body.
+3. Nie akceptować ani nie zapisywać propozycji przed pozytywną walidacją i zgodą użytkownika; nie zmieniać ręcznie `CustomScraperConfigs` ani seedowego skryptu.

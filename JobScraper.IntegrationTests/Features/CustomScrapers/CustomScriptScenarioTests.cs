@@ -49,6 +49,9 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
     private static string Offers(params int[] ids) => string.Concat(ids.Select(id =>
         $"<article class=\"offer\"><a href=\"/job/{id}\" data-description=\"Offer {id} with a detailed description of duties\">Developer {id}</a></article>"));
 
+    private static readonly string OptionalResources = string.Concat(Enumerable.Range(0, 110).Select(i =>
+        $"<img src=\"/images/{i}.png\"><link rel=\"stylesheet\" href=\"/styles/{i}.css\">"));
+
     private static readonly Dictionary<string, string> Pages = new()
     {
         ["/jobs?page=1"] = $"<title>Jobs</title><div id=\"list\">{Offers(1, 2)}</div><a class=\"next\" href=\"/jobs?page=2\">Next</a>",
@@ -64,6 +67,8 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
         ["/new-layout"] = "<title>Jobs</title><section class=\"job-card\"><h2><a href=\"/job/1\">Developer 1</a></h2></section>",
         ["/with-frame"] = $"<title>Jobs</title><iframe src=\"https://tracker.example/frame\"></iframe><div id=\"list\">{Offers(1, 2)}</div>",
         ["/with-failed-resource"] = $"<title>Jobs</title><script src=\"https://tracker.example/analytics.js\"></script><div id=\"list\">{Offers(1, 2)}</div>",
+        ["/with-optional-resources?page=1"] = $"<title>Jobs</title><div id=\"list\">{Offers(1, 2)}</div>{OptionalResources}<a class=\"next\" href=\"/with-optional-resources?page=2\">Next</a>",
+        ["/with-optional-resources?page=2"] = $"<title>Jobs</title><div id=\"list\">{Offers(3, 4)}</div>{OptionalResources}",
         ["/job/1"] = "<title>Job</title><div class=\"description\">Building and maintaining backend services in C# and .NET.</div>",
         ["/job/3"] = "<title>Job</title><div class=\"description\">Developing Blazor applications with a focused product team.</div>",
     };
@@ -132,6 +137,22 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
         ResetServiceScope();
         (await DbContext.CustomScraperConfigs.SingleAsync(x => x.Id == saved.Id, CancellationToken)).ListScraperScript.ShouldBe("saved code");
         (await DbContext.CustomScraperScriptHistories.CountAsync(CancellationToken)).ShouldBe(historyCount);
+    }
+
+    [Fact]
+    public async Task OptionalResources_ShouldNotConsumeRequestLimitOrBreakListPaginationAndDetails()
+    {
+        var transport = new FixtureTransport();
+        var tester = await CreateTesterAsync(transport);
+
+        var result = await tester.TestScenarioAsync(Scenario("/with-optional-resources?page=1"), CancellationToken);
+
+        result.Validation.IsValid.ShouldBeTrue(Describe(result.Validation));
+        transport.Requests.ShouldBe([
+            "https://example.com/with-optional-resources?page=1",
+            "https://example.com/with-optional-resources?page=2",
+            "https://example.com/job/3",
+        ]);
     }
 
     [Fact]

@@ -52,16 +52,19 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
         try
         {
             ct.ThrowIfCancellationRequested();
-            if (Interlocked.Increment(ref requestCount) > maxRequests)
-                throw new PageAccessException($"Przekroczono limit {maxRequests} żądań w teście.");
-            if (request.IsNavigationRequest && request.Frame != page.MainFrame)
+            if (ShouldSkipRequest(request))
             {
                 await route.AbortAsync();
                 return;
             }
+            var currentRequest = Interlocked.Increment(ref requestCount);
+            if (currentRequest > maxRequests)
+                throw new PageAccessException(
+                    $"Przekroczono limit {maxRequests} żądań w teście na żądaniu nr {currentRequest}. Szczegóły: {DescribeRequest(request)}.");
             if (request.Method != "GET" || !PublicNetworkPolicy.TryGetUri(request.Url, out var uri))
-                throw new PageAccessException("Zablokowano żądanie: dozwolony jest tylko GET do publicznego URL HTTP(S).");
-            if (request.ResourceType is "websocket" or "manifest")
+                throw new PageAccessException(
+                    $"Zablokowano żądanie: dozwolony jest tylko GET do publicznego URL HTTP(S). Szczegóły: {DescribeRequest(request)}.");
+            if (request.ResourceType == "websocket")
                 throw new PageAccessException("Dodatkowe ramki i kanały komunikacji są zabronione.");
 
             var response = await GetResponseAsync(uri);
@@ -136,6 +139,50 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
     {
         var detail = DomSnapshotSanitizer.Sanitize(ex.Message);
         return detail[..Math.Min(detail.Length, 1200)];
+    }
+
+    private static string DescribeRequest(IRequest request)
+    {
+        var hostAndPath = "host=unknown; path=unknown";
+        if (Uri.TryCreate(request.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+        {
+            var path = uri.AbsolutePath;
+            hostAndPath = $"host={uri.IdnHost}; path={path[..Math.Min(path.Length, 160)]}";
+        }
+
+        var diagnostic = DomSnapshotSanitizer.Sanitize(
+            $"method={request.Method}; resource={request.ResourceType}; {hostAndPath}");
+        return diagnostic[..Math.Min(diagnostic.Length, 300)];
+    }
+
+    private bool ShouldSkipRequest(IRequest request)
+    {
+        if (request.IsNavigationRequest)
+            return request.Frame != page.MainFrame;
+
+        if (request.Method != "GET" && request.ResourceType != "ping")
+            return false;
+
+        if (request.ResourceType is "image" or "media" or "font" or "stylesheet" or "texttrack" or "ping" or "manifest")
+            return true;
+
+        if (!Uri.TryCreate(request.Url, UriKind.Absolute, out var uri))
+            return false;
+
+        var host = uri.IdnHost;
+        return host.Contains("analytics", StringComparison.OrdinalIgnoreCase) ||
+            host.Contains("telemetry", StringComparison.OrdinalIgnoreCase) ||
+            host.Contains("tracker", StringComparison.OrdinalIgnoreCase) ||
+            host.Contains("pixel", StringComparison.OrdinalIgnoreCase) ||
+            host.Contains("beacon", StringComparison.OrdinalIgnoreCase) ||
+            host.Contains("doubleclick", StringComparison.OrdinalIgnoreCase) ||
+            host.Contains("tiktokw.us", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.Contains("/pixel", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.Contains("/beacon", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.Contains("/collect", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.Contains("/telemetry", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.Contains("/analytics", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.Contains("/tracking", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsPublicNavigation(string url) => PublicNetworkPolicy.TryGetUri(url, out _);

@@ -186,6 +186,45 @@ public class CustomScriptTesterTests(BaseTestingFixture fixture, ITestOutputHelp
     }
 
     [Fact]
+    public async Task BlockedNonGetRequest_ShouldReportSanitizedRequestLocation()
+    {
+        var transport = new FixtureTransport();
+        var tester = await CreateTesterAsync(transport);
+
+        var result = await tester.TestAsync(Request("""
+            async () => {
+                await fetch('https://analytics.example/collect?token=private-token-value', { method: 'POST', body: 'private-body' }).catch(() => {});
+                return JSON.stringify([]);
+            }
+            """), CancellationToken);
+
+        result.Validation.PageAccessErrors.ShouldContain(x =>
+            x.Contains("method=POST") && x.Contains("host=analytics.example") && x.Contains("path=/collect"));
+        result.Validation.PageAccessErrors.ShouldNotContain(x =>
+            x.Contains("private-token-value") || x.Contains("private-body") || x.Contains("token="));
+        transport.Requests.ShouldBe(["https://example.com/jobs"]);
+    }
+
+    [Fact]
+    public async Task AnalyticsBeacon_ShouldBeSkippedWithoutBlockingThePage()
+    {
+        var transport = new FixtureTransport();
+        var tester = await CreateTesterAsync(transport);
+
+        var result = await tester.TestAsync(Request("""
+            async () => {
+                navigator.sendBeacon('https://analytics.tiktok.com/api/v2/pixel?token=private-token-value', 'private-body');
+                await new Promise(resolve => setTimeout(resolve, 50));
+                return JSON.stringify([{ Title: 'Developer', Url: 'https://example.com/job/1', SalaryToParse: '10 000 PLN' }]);
+            }
+            """), CancellationToken);
+
+        result.Validation.IsValid.ShouldBeTrue(string.Join("; ", result.Validation.PageAccessErrors));
+        result.Validation.PageAccessErrors.ShouldBeEmpty();
+        transport.Requests.ShouldBe(["https://example.com/jobs"]);
+    }
+
+    [Fact]
     public async Task BypassChannelsAndPopups_ShouldBeUnavailable()
     {
         var transport = new FixtureTransport();
