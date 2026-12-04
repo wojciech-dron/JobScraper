@@ -10,17 +10,19 @@
         <File Path="CZYTAJ-TO.md" />
         <File Path="Directory.Build.props" />
         <File Path="README.md" />
+        <Project Path=".github/github.csproj">
+            <Build Project="false" />
+        </Project>
+        <Project Path=".gitlab/gitlab.csproj">
+            <Build Project="false" />
+        </Project>
+        <Project Path=".junie/junie.csproj">
+            <Build Project="false" />
+        </Project>
         <Project Path="Data/Data.csproj" />
         <Project Path="docs/docs.csproj">
             <Build Project="false" />
         </Project>
-    </Folder>
-    <Folder Name="/solution items/.github/" />
-    <Folder Name="/solution items/.github/workflows/">
-        <File Path=".github/workflows/pr-agent.yml" />
-    </Folder>
-    <Folder Name="/solution items/.junie/">
-        <File Path=".junie/guidelines.md" />
     </Folder>
     <Folder Name="/solution items/scripts/">
         <File Path="scripts/add-migration.ps1" />
