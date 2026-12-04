@@ -1,5 +1,7 @@
 include:
   - local: .gitlab/ci-build.yml
+  - local: .gitlab/ci-tests.yml
 
 stages:
+  - test
   - build

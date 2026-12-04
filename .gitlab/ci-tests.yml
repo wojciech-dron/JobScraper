@@ -1,0 +1,15 @@
+dotnet-tests:
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  stage: test
+  variables:
+    NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+  cache:
+    key:
+      files:
+        - global.json
+    paths:
+      - .nuget/packages/
+  script:
+    - dotnet test JobScraper.slnx --configuration Release
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
