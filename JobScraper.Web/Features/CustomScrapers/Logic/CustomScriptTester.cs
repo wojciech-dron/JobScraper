@@ -53,7 +53,7 @@ public sealed class CustomScriptTester(
             var argument = request.Type == TestCustomScript.ScriptType.Pagination
                 ? request.PageNumber.ToString(CultureInfo.InvariantCulture)
                 : "";
-            var (raw, error) = await EvaluateAsync(page, request.Script, argument, null, token);
+            var (raw, error) = await EvaluateAsync(page, request.Script, argument, null, token, request.Type == TestCustomScript.ScriptType.Pagination);
             var validation = error ?? validator.Validate(raw, request.Type, request.DetailsRequired);
             if (request.Type == TestCustomScript.ScriptType.Pagination && validation.IsValid)
                 validation = validation with
@@ -99,7 +99,7 @@ public sealed class CustomScriptTester(
             warnings.Add("Brak skryptu paginacji: sprawdzono wyłącznie pierwszą stronę.");
         else
         {
-            var (raw, error) = await EvaluateAsync(page, request.PaginationScript, "1", "Paginacja", token);
+            var (raw, error) = await EvaluateAsync(page, request.PaginationScript, "1", "Paginacja", token, true);
             var validation = error ?? Stage("Paginacja", validator.Validate(raw, TestCustomScript.ScriptType.Pagination));
             if (!validation.IsValid)
                 return Finish(validation);
@@ -193,7 +193,7 @@ public sealed class CustomScriptTester(
     }
 
     private static async Task<(string? Raw, ScriptValidation? Error)> EvaluateAsync(
-        IPage page, string script, string argument, string? stage, CancellationToken token)
+        IPage page, string script, string argument, string? stage, CancellationToken token, bool requireFunction = false)
     {
         var code = script.Trim().TrimEnd(';');
         var prefix = stage is null ? "" : stage + ": ";
@@ -203,6 +203,8 @@ public sealed class CustomScriptTester(
             result = await page.EvaluateAsync<JsonElement>($$"""
                 async () => {
                     const candidate = ({{code}});
+                    if ({{requireFunction.ToString().ToLowerInvariant()}} && typeof candidate !== 'function')
+                        return { error: 'Skrypt paginacji musi być funkcją.' };
                     const result = await (typeof candidate === 'function' ? candidate({{argument}}) : candidate);
                     if (typeof result !== 'string') return { error: 'Wymagany tekst JSON, nie obiekt JavaScript.' };
                     if (result.length > {{ScriptContractValidator.MaxResultLength}}) return { error: 'Wynik przekracza limit 256 000 znaków.' };

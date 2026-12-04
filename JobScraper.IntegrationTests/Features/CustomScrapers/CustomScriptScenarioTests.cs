@@ -54,6 +54,7 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
 
     private static readonly Dictionary<string, string> Pages = new()
     {
+        ["/nested/jobs"] = "<title>Jobs</title><article class=\"offer\"><a href=\"job/1\" data-description=\"A detailed description of the job and its duties\">Developer</a></article>",
         ["/jobs?page=1"] = $"<title>Jobs</title><div id=\"list\">{Offers(1, 2)}</div><a class=\"next\" href=\"/jobs?page=2\">Next</a>",
         ["/jobs?page=2"] = $"<title>Jobs</title><div id=\"list\">{Offers(3, 4)}</div>",
         ["/fake"] = $"<title>Jobs</title><div id=\"list\">{Offers(1, 2)}</div><a class=\"next\" href=\"/fake?page=2\">Next</a>",
@@ -217,6 +218,28 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
     }
 
     [Fact]
+    public async Task Redirect_ShouldUseFinalUrlForRelativeLinks()
+    {
+        var tester = await CreateTesterAsync(new RedirectTransport(new FixtureTransport()));
+        var result = await tester.TestAsync(new ScriptTestRequest(
+            "https://example.com/redirect-relative", ListScript, TestCustomScript.ScriptType.List, DetailsRequired: false), CancellationToken);
+
+        result.Validation.IsValid.ShouldBeTrue(Describe(result.Validation));
+        result.Validation.RawResult.ShouldContain("https://example.com/nested/job/1");
+    }
+
+    [Fact]
+    public async Task PaginationExpression_ShouldBeRejected_WhenItIsNotAFunction()
+    {
+        var tester = await CreateTesterAsync(new FixtureTransport());
+        const string expression = "JSON.stringify({ HasNextPage: false, NextPageUrl: null })";
+        var result = await tester.TestScenarioAsync(Scenario("/jobs?page=1", expression), CancellationToken);
+
+        result.Validation.IsValid.ShouldBeFalse();
+        result.Validation.FormatErrors.ShouldContain(x => x.Contains("musi być funkcją"));
+    }
+
+    [Fact]
     public async Task BlockedThirdPartyFrame_ShouldNotMakeMainPageUnavailable()
     {
         var transport = new FixtureTransport();
@@ -339,6 +362,8 @@ public class CustomScriptScenarioTests(BaseTestingFixture fixture, ITestOutputHe
         {
             ct.ThrowIfCancellationRequested();
             Requests.Enqueue(uri.AbsoluteUri);
+            if (uri.AbsolutePath == "/redirect-relative")
+                return Task.FromResult(new PublicPageResponse(302, new Dictionary<string, string> { ["Location"] = "/nested/jobs" }, []));
             return uri.AbsolutePath == "/redirect"
                 ? Task.FromResult(new PublicPageResponse(308, new Dictionary<string, string> { ["Location"] = "/jobs?page=1" }, []))
                 : inner.GetAsync(uri, ct);

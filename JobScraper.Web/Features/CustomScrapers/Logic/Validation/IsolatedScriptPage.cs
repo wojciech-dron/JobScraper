@@ -13,6 +13,7 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
     private readonly ConcurrentQueue<string> _errors = new();
     private int requestCount;
     private long responseBytes;
+    private readonly ConcurrentDictionary<string, PublicPageResponse> prefetched = new();
 
     public IReadOnlyList<string> Errors => _errors.Distinct().Take(20).ToArray();
 
@@ -67,7 +68,8 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
             if (request.ResourceType == "websocket")
                 throw new PageAccessException("Dodatkowe ramki i kanały komunikacji są zabronione.");
 
-            var response = await GetResponseAsync(uri);
+            var response = prefetched.TryRemove(uri.AbsoluteUri, out var cached)
+                ? cached : (await GetResponseAsync(uri)).Response;
             if (response.Body.Length > PublicPageTransport.MaxResponseBytes ||
                 Interlocked.Add(ref responseBytes, response.Body.Length) > maxRequests * 80_000L)
                 throw new PageAccessException("Przekroczono limit rozmiaru zasobów testu.");
@@ -93,13 +95,13 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
         }
     }
 
-    private async Task<PublicPageResponse> GetResponseAsync(Uri uri)
+    private async Task<(Uri FinalUri, PublicPageResponse Response)> GetResponseAsync(Uri uri)
     {
         for (var redirectCount = 0;; redirectCount++)
         {
             var response = await transport.GetAsync(uri, ct);
             if (!IsRedirect(response.Status) || !response.Headers.TryGetValue("Location", out var location))
-                return response;
+                return (uri, response);
             if (redirectCount >= MaxRedirects)
                 throw new PageAccessException($"Przekroczono limit {MaxRedirects} przekierowań.");
             if (!Uri.TryCreate(uri, location, out var target) ||
@@ -116,7 +118,9 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
             throw new PageAccessException("Wymagany publiczny URL HTTP(S), port 80/443, bez poświadczeń.");
         try
         {
-            await page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+            var (finalUri, response) = await GetResponseAsync(new Uri(url));
+            prefetched[finalUri.AbsoluteUri] = response;
+            await page.GotoAsync(finalUri.AbsoluteUri, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
             await page.WaitForTimeoutAsync(250);
             if (!PublicNetworkPolicy.TryGetUri(page.Url, out _))
                 throw new PageAccessException("Strona przekierowała do niedozwolonego adresu.");
@@ -128,10 +132,11 @@ internal sealed class IsolatedScriptPage(IPage page, IPublicPageTransport transp
             if (accessBlocked)
                 throw new PageAccessException("Strona wymaga CAPTCHA lub blokuje automatyczny dostęp.");
         }
-        catch (PlaywrightException ex)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is PlaywrightException or HttpRequestException or TimeoutException)
         {
             throw new PageAccessException(
-                $"Nie udało się otworzyć strony w izolowanej sesji (sieć, przekierowanie lub blokada dostępu): {Detail(ex)}");
+                $"Nie udało się otworzyć strony w izolowanej sesji (sieć, przekierowanie lub blokada dostępu) ({ex.GetType().Name}): {Detail(ex)}");
         }
     }
 

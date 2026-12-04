@@ -3,6 +3,9 @@
   <ItemGroup>
     <None Include="**/*" Exclude="bin/**;obj/**" />
   </ItemGroup>
+  <ItemGroup>
+    <Folder Include="plans\" />
+  </ItemGroup>
 
   <Target Name="Restore" />
   <Target Name="Build" />
